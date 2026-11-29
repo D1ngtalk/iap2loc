@@ -40,3 +40,6 @@ local.properties
 
 # Python script test bytecode
 __pycache__/
+
+# 维护者本地的协作约定，不进公开仓库
+AGENTS.md

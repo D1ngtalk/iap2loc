@@ -180,9 +180,8 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk ../out/iap2loc-android.apk
           cd ../out
           # This build must never carry MFi material: the APK only works with an identity that
-          # the user imports. Distribution builds with an embedded identity belong to the private
-          # repository, which wraps it in its own container; a plaintext pk8 in assets is not an
-          # acceptable shortcut.
+          # the user imports, so a plaintext pk8 under assets/ would ship the identity to everyone
+          # who downloads the APK.
           entries="$(unzip -Z1 iap2loc-android.apk)"
           if grep -Eq '(^|/)(identity\.pk8|certificate\.p7b|identity\.enc)$|(^|/)offline-mfi/' <<< "$entries"; then
             echo 'the public APK must not contain MFi material' >&2
