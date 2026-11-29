@@ -23,6 +23,11 @@ internal sealed class SessionManager : IDisposable
 
     public AccessoryProfile RotateIdentity(byte[]? localAdapter) => _config.RotateIdentity(localAdapter);
 
+    /// <summary>MFi material directory remembered from the console or the command line.</summary>
+    public string? IdentityDirectory => _config.IdentityDirectory;
+
+    public void SetIdentityDirectory(string? directory) => _config.SetIdentityDirectory(directory);
+
     public RunSession Add(RunRequest request)
     {
         RunSession session;
@@ -111,6 +116,7 @@ internal sealed class SessionManager : IDisposable
                 serial = Profile.Serial,
                 adapter = Profile.AdapterAddress,
                 path = _config.FilePath,
+                mfi = _config.IdentityDirectory,
             },
             target = Target.Snapshot(),
             sessions = sessions.Select(session => new

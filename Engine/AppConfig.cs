@@ -32,6 +32,13 @@ internal sealed class AppConfig
 
     public List<Favorite> Favorites { get; set; } = new();
 
+    /// <summary>
+    /// Directory holding identity.pk8 + certificate.p7b. The console asks for it once; keeping it here
+    /// means a restart does not silently drop authentication. Null or blank means "no material", and
+    /// then the link still identifies but never authenticates.
+    /// </summary>
+    public string? IdentityDirectory { get; set; }
+
     /// <summary>Runtime switch for --fixed-identity; never written to the file.</summary>
     [JsonIgnore]
     public bool RotateIdentityOnStart { get; set; } = true;
@@ -79,6 +86,7 @@ internal sealed class AppConfig
             loaded.FilePath = config.FilePath;
             loaded.Accessory = (loaded.Accessory ?? AccessoryProfile.Default).Sanitize();
             loaded.Favorites ??= new List<Favorite>();
+            loaded.IdentityDirectory = NormalizeIdentityDirectory(loaded.IdentityDirectory);
             return loaded;
         }
         catch (Exception ex)
@@ -141,6 +149,25 @@ internal sealed class AppConfig
             return Favorites.ToArray();
         }
     }
+
+    /// <summary>Remembers the MFi directory so the next start authenticates without asking again.</summary>
+    public void SetIdentityDirectory(string? directory)
+    {
+        var normalized = NormalizeIdentityDirectory(directory);
+        lock (_gate)
+        {
+            if (string.Equals(IdentityDirectory, normalized, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            IdentityDirectory = normalized;
+            SaveLocked();
+        }
+    }
+
+    private static string? NormalizeIdentityDirectory(string? directory) =>
+        string.IsNullOrWhiteSpace(directory) ? null : directory.Trim();
 
     public Favorite AddFavorite(string? name, double latitude, double longitude, double? altitude, double? accuracy)
     {

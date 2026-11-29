@@ -88,7 +88,11 @@ internal sealed class RunSession : IDisposable
 
                 if (_signer is null)
                 {
-                    Log.Warn($"[{Label}] 未配置身份：链路与识别可用，认证不会通过");
+                    Log.Warn(string.IsNullOrWhiteSpace(_request.IdentityDirectory)
+                        ? $"[{Label}] 未配置身份：链路与识别可用，认证不会通过" +
+                          "（控制台「MFi密钥」填 identity.pk8 所在目录）"
+                        : $"[{Label}] 身份目录无法读取：{_request.IdentityDirectory}" +
+                          "（需要 identity.pk8 与 certificate.p7b）");
                 }
                 else
                 {

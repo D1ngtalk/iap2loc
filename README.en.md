@@ -132,6 +132,37 @@ only take effect after **Apply Changes**.
   GPX falls back to constant speed, avoiding data that is half timed and
   half constant.
 
+## Generating a loop along real streets
+
+In the path panel, fill in a start point and a target distance, then press
+the generate button. The app fetches the street network around that point
+from OpenStreetMap, builds several closed routes, starts the first one, and
+lets you switch with the option buttons. Switching and regenerating are sent
+to the phone immediately.
+
+- **Source**: `Auto` (OSM network first, then OSRM, then the synthetic ring),
+  `OSRM`, `OSM network (Overpass)`, `Ring (synthetic)`.
+- **OSM network**: one Overpass query returns the neighbourhood, which becomes
+  a graph; each candidate is a random walk out plus the shortest way back.
+  It usually answers in a second or two with four candidates. The walk starts
+  on the largest connected piece of that network, not on the closest stub.
+- **OSRM**: probes four directions through the `trip` service. It needs a
+  request per direction, which makes it slower than Overpass, so `Auto`
+  tries it second.
+- **Mirrors and proxies**: public instances get overloaded, rate-limit
+  clients, or refuse them by User-Agent, so both backends take an ordered,
+  comma separated mirror list, and can point at a self-hosted instance:
+
+```bash
+export IAP2LOC_OVERPASS_BASE="https://overpass.openstreetmap.fr/api/interpreter,https://overpass-api.de/api/interpreter"
+export IAP2LOC_OSRM_BASE="http://router.project-osrm.org,https://routing.openstreetmap.de/routed-foot"
+# when DNS is hijacked by fake-IP or a tunnel and HTTPS is cut, route through a local proxy
+export IAP2LOC_OSRM_PROXY="http://127.0.0.1:7890"
+```
+
+- **The first click is slower**: mirrors are tried in order and skipped after
+  eight seconds; the one that answered is remembered and used first next time.
+
 ## Command line
 
 Run from the directory containing the executable on Windows, or from the
@@ -176,6 +207,10 @@ can still troubleshoot device discovery, the link, and identification,
 but MFi authentication cannot complete. **Do not commit keys,
 certificates, secrets from configuration files, or logs containing real
 device information to GitHub.**
+
+The console asks for the directory once and stores it in the configuration
+file (`identityDirectory`), so sessions started after a restart keep
+authenticating; `--identity` also applies to `serve` and overrides the file.
 
 ## Building from source and CI
 

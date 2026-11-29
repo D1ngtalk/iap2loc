@@ -91,7 +91,18 @@ internal static class Program
         var config = AppConfig.Load(options.Text("config"));
         config.RotateIdentityOnStart = !options.Flag("fixed-identity");
         config.UseAdapterOverride = !options.Flag("fixed-adapter");
+
+        // --identity was documented for serve but never read; sessions only looked at the payload.
+        if (options.Text("identity") is { Length: > 0 } identityArgument)
+        {
+            config.SetIdentityDirectory(identityArgument);
+        }
+
         config.PrepareForRun(BluetoothDevices.TryGetLocalAdapterAddress());
+
+        Log.Info(config.IdentityDirectory is null
+            ? "MFi 身份：未配置，认证不会通过（控制台「MFi密钥」填 identity.pk8 所在目录）"
+            : $"MFi 身份：{config.IdentityDirectory}");
 
         var manager = new SessionManager(
             options.Double("lat", 31.2304),

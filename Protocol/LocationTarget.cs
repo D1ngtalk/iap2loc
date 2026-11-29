@@ -47,11 +47,20 @@ internal sealed class LocationTarget
 
     private RoutePath? _route;
     private ulong _routeSignature;
+
+    /// <summary>Where the current route came from: manual, gpx, ring or streets.</summary>
+    private string _routeEngine = "manual";
     private double _pathSpeedMps = 1.4;
     private bool _pathLoop = true;
     private long _pathAnchorTicks = Environment.TickCount64;
     private double _pathAnchorMeters;
     private double _pathAnchorSeconds;
+
+    /// <summary>
+    /// While true the walk stands still. It starts paused: until the phone subscribes nothing is
+    /// listening, so a route applied from a script must not silently drift away from its start.
+    /// </summary>
+    private bool _pathPaused = true;
 
     // Rolled once per target change, then reused by every fix. A point that keeps re-rolling
     // every second looks like a broken GPS, not like a real one.
@@ -107,6 +116,11 @@ internal sealed class LocationTarget
                     _routeSignature = signature;
                     restartPath = true;
                 }
+            }
+
+            if (update.RouteEngine is { Length: > 0 } routeEngine)
+            {
+                _routeEngine = routeEngine;
             }
 
             if (update.PathLoop is { } loop && loop != _pathLoop)
@@ -199,9 +213,48 @@ internal sealed class LocationTarget
                 _route is null ? 0 : CurrentSample().DistanceMeters,
                 _pathSpeedMps, _pathLoop,
                 _route?.DurationSeconds ?? 0, _route?.HasTimeline ?? false,
-                _quality, _satellites);
+                _quality, _satellites,
+                _route is null ? "0" : _route.Signature.ToString("x16"),
+                RouteView(),
+                _routeEngine);
         }
     }
+
+    /// <summary>Cap on vertices shipped to the console; longer routes are strided for drawing only.</summary>
+    private const int MaxRouteViewPoints = 2000;
+
+    /// <summary>The polyline as the console needs it: enough to redraw it, nothing to replay it.</summary>
+    private IReadOnlyList<RoutePointView>? RouteView()
+    {
+        if (_route is null || _route.Count == 0)
+        {
+            return null;
+        }
+
+        var points = _route.Points;
+        var stride = Math.Max(1, (int)Math.Ceiling(points.Count / (double)MaxRouteViewPoints));
+        var view = new List<RoutePointView>(Math.Min(points.Count, MaxRouteViewPoints) + 1);
+
+        for (var index = 0; index < points.Count; index += stride)
+        {
+            view.Add(ViewOf(index, points[index]));
+        }
+
+        var lastIndex = points.Count - 1;
+        if (view.Count == 0 || lastIndex % stride != 0)
+        {
+            view.Add(ViewOf(lastIndex, points[lastIndex]));
+        }
+
+        return view;
+    }
+
+    private RoutePointView ViewOf(int index, GeoPoint point) =>
+        new(
+            Math.Round(point.Latitude, 7),
+            Math.Round(point.Longitude, 7),
+            point.Altitude,
+            _route?.TimeAt(index) is { } seconds ? Math.Round(seconds * 1000.0) : null);
 
     /// <summary>The fix for right now. Jitter was already rolled when the target was set.</summary>
     public LocationFix Next()
@@ -232,7 +285,9 @@ internal sealed class LocationTarget
     private RouteSample CurrentSample()
     {
         var route = _route!;
-        var elapsed = Math.Max(0, Environment.TickCount64 - _pathAnchorTicks) / 1000.0;
+        var elapsed = _pathPaused
+            ? 0
+            : Math.Max(0, Environment.TickCount64 - _pathAnchorTicks) / 1000.0;
 
         if (route.HasTimeline)
         {
@@ -264,6 +319,40 @@ internal sealed class LocationTarget
         }
 
         _pathAnchorTicks = Environment.TickCount64;
+    }
+
+    /// <summary>
+    /// Freezes the walk where it stands. iOS drops the location subscription whenever the network
+    /// changes, and nothing tells the tool for how long; a wall-clock path would resume hundreds of
+    /// metres further on and reach the phone as a teleport.
+    /// </summary>
+    public void PausePath()
+    {
+        lock (_gate)
+        {
+            if (_pathPaused)
+            {
+                return;
+            }
+
+            RebasePath();
+            _pathPaused = true;
+        }
+    }
+
+    /// <summary>Resumes from the frozen position, so the phone never sees a jump.</summary>
+    public void ResumePath()
+    {
+        lock (_gate)
+        {
+            if (!_pathPaused)
+            {
+                return;
+            }
+
+            _pathPaused = false;
+            _pathAnchorTicks = Environment.TickCount64;
+        }
     }
 
     /// <summary>One roll per target change: a fixed offset, accuracy and altitude for the whole stop.</summary>
@@ -323,6 +412,9 @@ internal sealed record TargetUpdate
     public bool? JitterAltitude { get; init; }
     public double? AltitudeMin { get; init; }
     public double? AltitudeMax { get; init; }
+
+    /// <summary>Who produced the route: manual, gpx, ring or streets.</summary>
+    public string? RouteEngine { get; init; }
 }
 
 internal sealed record TargetState(
@@ -352,4 +444,14 @@ internal sealed record TargetState(
     double PathDurationSeconds,
     bool PathTimed,
     int Quality,
-    int Satellites);
+    int Satellites,
+    string RouteSignature,
+    IReadOnlyList<RoutePointView>? Route,
+    string RouteEngine);
+
+/// <summary>One route vertex as the console sees it: drawn on the map, not replayed by the tool.</summary>
+internal sealed record RoutePointView(
+    double Latitude,
+    double Longitude,
+    double? Altitude,
+    double? TimeMs);
