@@ -6,7 +6,8 @@
 连接 iPhone、MFi 认证、单点 / 路径模式、GPX 导入、收藏、随机化、多设备、TCP 传输、控制台日志等桌面版的全部功能都在手机上完成，不需要电脑。
 
 > [!IMPORTANT]
-> 需要**合法取得**的 MFi 配件身份（`identity.pk8` + `certificate.p7b`）。普通版需自行导入；内置身份版由发布者在构建时注入，无需另行导入；
+> 需要**合法取得**的 MFi 配件身份（`identity.pk8` + `certificate.p7b`），安装后需在 App 内自行导入。
+> 本仓库的源码与 CI **不会**打包任何身份材料：APK 里没有私钥，也没有证书。
 > 不保证 iOS 一定采用配件定位；iOS 26 及以上需要按说明[刷新定位缓存](README.md#在设备上切换定位源)。
 
 ## 下载与要求
@@ -27,7 +28,7 @@
 1. **欢迎**：需要准备什么、工作原理和使用须知。
 2. **权限**：「附近的设备」（蓝牙）与蓝牙开关是必需的；通知推荐打开；位置用于把控制台的默认位置设为手机当前位置，以及「当前位置」按钮，可以不给（默认位置则为上海人民广场附近）。Android 11 及以下用「位置」权限代替「附近的设备」来搜索蓝牙。
 3. **后台运行**：关闭电池优化，并按你的手机品牌（小米、华为 / 荣耀、OPPO / realme / 一加、vivo / iQOO、三星等）给出放行后台的具体路径。
-4. **MFi 身份**：选择 `identity.pk8` 和 `certificate.p7b`（也可以选包含它们的 `.zip`，支持 PEM 格式私钥）。App 会显示私钥类型、证书主题与有效期，并检查私钥和证书是否匹配，相当于桌面版的 `inspect-identity`。完整的手动导入文件对优先；只导入一份时提示补齐。删除导入文件后回到「没有身份」的状态。由发布者另行分发的预置身份版会在这里直接显示已就绪，公开版没有预置身份。
+4. **MFi 身份**：选择 `identity.pk8` 和 `certificate.p7b`（也可以选包含它们的 `.zip`，支持 PEM 格式私钥）。App 会显示私钥类型、证书主题与有效期，并检查私钥和证书是否匹配，相当于桌面版的 `inspect-identity`。完整的手动导入文件对优先；只导入一份时提示补齐。删除导入文件后回到「没有身份」的状态。
 5. **配对 iPhone**：在 iPhone 上停留在「设置 → 蓝牙」页面，在 App 里搜索并配对，或改用系统蓝牙设置配对。App 会尝试检测 iPhone 的 iAP2 服务。
 6. **连接测试**：自动连接选中的 iPhone，逐项显示「蓝牙连接 → iAP2 链路 → 配件识别 → MFi 认证 → iPhone 请求定位」，失败时给出对应的处理办法。
 7. **iPhone 设置**：按步骤让 iPhone 改用 iap2loc 的定位；iPhone 开始请求定位后会实时显示已发送的条数。
@@ -84,7 +85,7 @@
 | 桌面版 | 安卓版 |
 | --- | --- |
 | `serve --port` | 设置 → 控制台 → 端口 |
-| `--identity` | 控制台「MFi密钥」留空时，优先使用引导或设置里完整导入的身份（公开版没有其他来源） |
+| `--identity` | 控制台「MFi密钥」留空时，使用引导或设置里完整导入的身份 |
 | `--fixed-identity` | 关闭「每次启动更换配件身份」 |
 | `--fixed-adapter` | 关闭「上报随机蓝牙地址」后用「手动填写地址」 |
 | `-v` / `--verbose` | 打开「详细协议日志」 |
@@ -132,9 +133,9 @@ bash ../scripts/smoke-android.sh app/build/outputs/apk/release/app-release.apk  
 
 控制台页面直接取自仓库根目录的 `Web/index.html`，修改网页会同时作用于桌面版和安卓版。
 
-### APK 签名
+### 签名与 CI
 
-发布版应使用固定的签名密钥，以便后续覆盖升级。可用以下命令生成密钥库，并妥善离线备份；**不要把密钥库提交到仓库**：
+工作流 [`.github/workflows/android.yml`](.github/workflows/android.yml) 会：用 C# 源码重新生成对照数据并运行核心与 App 身份加载单元测试、与 C# 链路层做互通测试、构建并 lint 发布版 APK、在模拟器上安装启动并测试控制台与 JSON API。推送 `v*` 标签时，[统一发布工作流](.github/workflows/release.yml) 调用此流程，并等待 Windows、macOS 和 Android 全部通过后统一创建和发布 Release；单平台手动发布与重跑仍可向已有 Release 附加 APK。脚本测试与 App 单元测试在 PR 中也会执行，无需真实密钥。标签格式和重跑方法见[自动发布说明](README.md#推标签自动发布)。
 
 所有 Android CI 入口的 `versionCode` 统一按本次 GitHub run 的 `created_at` 计算：距 `2020-01-01 00:00:00 UTC` 的秒数加 `1,000,000`，并检查 `1..2,100,000,000` 的范围。切换工作流不会从小编号重新开始；重跑同一 run 编号保持不变，同秒创建的运行可以同号。`versionName` 为去掉 `v` 的标签，分支测试构建使用开发版名称。本地 Gradle 默认编号仍为 `1`，若需覆盖 CI 安装包，请通过 `-PappVersionCode` 明确指定不小于已安装版本的编号。
 
@@ -151,17 +152,6 @@ bash ../scripts/smoke-android.sh app/build/outputs/apk/release/app-release.apk  
 未配置时，普通构建会用临时调试密钥签名（可安装测试），但发布步骤会失败，不会把调试签名的 APK 发到 Release。
 
 本地构建时可以通过环境变量 `IAP2LOC_KEYSTORE`、`IAP2LOC_KEYSTORE_PASSWORD`、`IAP2LOC_KEY_ALIAS`、`IAP2LOC_KEY_PASSWORD` 使用自己的密钥。
-
-### 关于「免导入」的预置身份版
-
-公开仓库和它的 CI 不打包任何 MFi 材料，APK 里只有用户自己导入的身份：
-
-- 明文私钥（`assets/offline-mfi/identity.pk8`）随 APK 分发等于把身份公开，任何拿到安装包的人都能解压提取；
-- 公开仓库的 Actions Secrets 对拥有仓库写权限的人可见，把可分发的私钥放在这里没有意义。
-
-需要「装好就能用」的分发版本时，内置身份的打包、加密和分发在私有仓库完成：身份以加密容器内嵌，首次运行绑定本机，并带调试器与转发检测。
-私有构建会复用本仓库的源码和同一个签名密钥，产物名为 `iap2loc-android-bundled.apk`，与本仓库的 `iap2loc-android.apk` 并列发布。
-`android.yml` 在构建后会检查 APK 中不含 `identity.pk8`、`certificate.p7b` 或 `offline-mfi/`，防止明文打包被重新引入。
 
 ## 限制
 
