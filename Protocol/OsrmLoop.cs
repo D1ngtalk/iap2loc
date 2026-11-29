@@ -14,14 +14,27 @@ internal sealed record LoopCandidate(string Label, IReadOnlyList<RouteVertex> Ro
 /// so the console can offer more than one candidate, and each candidate's radius is rescaled until the
 /// round trip is close to the requested length.
 ///
-/// OSRM is an external service; when it is unreachable the caller falls back to the synthetic ring in
-/// <see cref="LoopRoute"/>, so the console keeps working offline.
+/// OSRM is an external service; when no mirror is reachable the caller falls back to the synthetic
+/// ring in <see cref="LoopRoute"/>, so the console keeps working offline.
 /// </summary>
 internal static class OsrmLoop
 {
-    private const string DefaultBaseUrl = "https://router.project-osrm.org";
-    private const int MaxPassesPerDirection = 3;
+    private const string BaseEnv = "IAP2LOC_OSRM_BASE";
+    private const int MaxPassesPerDirection = 5;
     private const int MaxPoints = 20_000;
+
+    /// <summary>
+    /// The public instance first, then the plain-HTTP form of the same host, then the German mirror
+    /// pair. Networks that break TLS on these hosts (fake-IP DNS, tunnel, middlebox) still route plain
+    /// HTTP through, so the HTTP entries are a real fallback rather than a duplicate.
+    /// </summary>
+    private static readonly string[] DefaultMirrors =
+    {
+        "https://router.project-osrm.org",
+        "http://router.project-osrm.org",
+        "https://routing.openstreetmap.de/routed-foot",
+        "http://routing.openstreetmap.de/routed-foot",
+    };
 
     /// <summary>Probe directions, so each candidate walks a different part of the neighbourhood.</summary>
     private static readonly (string Label, double Degrees)[] ProbeDirections =
@@ -34,15 +47,17 @@ internal static class OsrmLoop
 
     private static readonly Lazy<HttpClient> SharedClient = new(CreateClient);
 
-    /// <summary>
-    /// IAP2LOC_OSRM_BASE overrides the service (a local mirror, or a stub for tests);
-    /// IAP2LOC_OSRM_PROXY routes the request through a proxy, for machines whose DNS or tunnel
-    /// intercepts HTTPS.
-    /// </summary>
-    private static string BaseUrl =>
-        Environment.GetEnvironmentVariable("IAP2LOC_OSRM_BASE") is { Length: > 0 } custom
-            ? custom.TrimEnd('/')
-            : DefaultBaseUrl;
+    /// <summary>OSRM answers in microseconds when it is up; a slow answer means a relay, not the service.</summary>
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(6);
+
+    /// <summary>Per-mirror budget for all probe directions together.</summary>
+    private static readonly TimeSpan MirrorBudget = TimeSpan.FromSeconds(5);
+
+    /// <summary>Overall budget across the mirror list.</summary>
+    private static readonly TimeSpan TotalBudget = TimeSpan.FromSeconds(12);
+
+    /// <summary>Enough choices for the console without walking every probe direction.</summary>
+    private const int MaxCandidates = 3;
 
     private static HttpClient Client => SharedClient.Value;
 
@@ -56,19 +71,15 @@ internal static class OsrmLoop
             handler.UseProxy = true;
         }
 
-        return new HttpClient(handler) { Timeout = RequestTimeout };
+        var client = new HttpClient(handler) { Timeout = RequestTimeout };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(OverpassLoop.UserAgent);
+        return client;
     }
-
-    /// <summary>A relay in front of OSRM is slower than OSRM itself, so give it more room.</summary>
-    private static TimeSpan RequestTimeout =>
-        BaseUrl == DefaultBaseUrl ? TimeSpan.FromSeconds(8) : TimeSpan.FromSeconds(25);
-
-    private static TimeSpan TotalBudget =>
-        BaseUrl == DefaultBaseUrl ? TimeSpan.FromSeconds(9) : TimeSpan.FromSeconds(30);
 
     /// <summary>
     /// Returns up to one candidate per probe direction, ordered by how close its length is to the target.
-    /// An empty list means OSRM could not help; <paramref name="error"/> then says why.
+    /// An empty list means no mirror could help; <paramref name="error"/> then names the hosts that were
+    /// tried and why each failed.
     /// </summary>
     public static IReadOnlyList<LoopCandidate> BuildOptions(
         GeoPoint origin,
@@ -78,13 +89,53 @@ internal static class OsrmLoop
         error = null;
         var target = Math.Clamp(targetMeters, 150, LoopRoute.MaxLengthMeters);
         var watch = Stopwatch.StartNew();
+        var failures = new List<string>();
+
+        foreach (var mirror in RoutingEndpoint.Resolve(BaseEnv, DefaultMirrors))
+        {
+            if (watch.Elapsed > TotalBudget && failures.Count > 0)
+            {
+                failures.Add("已到等待上限，停止重试");
+                break;
+            }
+
+            var candidates = BuildFromMirror(mirror, origin, target, out var reason);
+            if (candidates.Count > 0)
+            {
+                RoutingEndpoint.Remember(BaseEnv, mirror);
+                return candidates;
+            }
+
+            failures.Add($"{RoutingEndpoint.Label(mirror)}：{reason ?? "没有返回可用的闭环"}");
+        }
+
+        error = OverpassLoop.Summarize("OSRM 不可达", failures);
+        return Array.Empty<LoopCandidate>();
+    }
+
+    private static IReadOnlyList<LoopCandidate> BuildFromMirror(
+        string baseUrl,
+        GeoPoint origin,
+        double target,
+        out string? error)
+    {
+        error = null;
+        var watch = Stopwatch.StartNew();
         var candidates = new List<LoopCandidate>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         string? lastError = null;
+        var transportFailures = 0;
 
         foreach (var direction in ProbeDirections)
         {
-            if (watch.Elapsed > TotalBudget)
+            if (watch.Elapsed > MirrorBudget || candidates.Count >= MaxCandidates)
+            {
+                break;
+            }
+
+            // A mirror that cannot be reached at all costs a second per direction; one failure before
+            // any candidate exists means it is not going to help, so let the caller try the next one.
+            if (transportFailures >= 1 && candidates.Count == 0)
             {
                 break;
             }
@@ -94,14 +145,17 @@ internal static class OsrmLoop
             LoopCandidate? best = null;
             var bestDeviation = double.MaxValue;
 
-            for (var pass = 0; pass < MaxPassesPerDirection && watch.Elapsed < TotalBudget; pass++)
+            for (var pass = 0; pass < MaxPassesPerDirection && watch.Elapsed < MirrorBudget; pass++)
             {
                 var probe = Geo.Offset(origin, radius, bearing);
-                if (!TryTrip(origin, probe, out var route, out var length, out var message))
+                if (!TryTrip(baseUrl, origin, probe, out var route, out var length, out var message))
                 {
                     lastError = message;
+                    transportFailures++;
                     break;
                 }
+
+                transportFailures = 0;
 
                 var deviation = Math.Abs(length - target) / target;
                 if (deviation < bestDeviation)
@@ -119,7 +173,7 @@ internal static class OsrmLoop
                 radius = Math.Clamp(radius * target / Math.Max(1, length), 25, 9000);
             }
 
-            if (best is null || bestDeviation > 0.15)
+            if (best is null || bestDeviation > 0.20)
             {
                 continue;
             }
@@ -164,6 +218,7 @@ internal static class OsrmLoop
     }
 
     private static bool TryTrip(
+        string baseUrl,
         GeoPoint origin,
         GeoPoint probe,
         out IReadOnlyList<RouteVertex>? route,
@@ -174,7 +229,7 @@ internal static class OsrmLoop
         length = 0;
         error = null;
 
-        var url = $"{BaseUrl}/trip/v1/foot/{Lon(origin)},{Lat(origin)};{Lon(probe)},{Lat(probe)}" +
+        var url = $"{baseUrl}/trip/v1/foot/{Lon(origin)},{Lat(origin)};{Lon(probe)},{Lat(probe)}" +
                   "?roundtrip=true&source=first&destination=last&geometries=geojson&overview=full";
 
         try
@@ -256,11 +311,15 @@ internal static class OsrmLoop
         }
         catch (Exception exception)
         {
-            error = $"OSRM 不可达：{exception.Message}";
-            if (exception is HttpRequestException or System.Security.Authentication.AuthenticationException)
+            // The mirror list already retries, so report the transport error as it is: the caller
+            // names the host and moves on to the next mirror.
+            error = exception switch
             {
-                error += "（若本机 DNS 被 fake-IP 或代理接管，请设置 IAP2LOC_OSRM_PROXY=http://127.0.0.1:端口）";
-            }
+                TaskCanceledException => $"超时（{RequestTimeout.TotalSeconds:F0}s）",
+                System.Security.Authentication.AuthenticationException => "TLS 握手被中断",
+                HttpRequestException http when http.StatusCode is { } status => $"HTTP {(int)status}",
+                _ => exception.Message,
+            };
 
             return false;
         }

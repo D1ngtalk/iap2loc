@@ -226,35 +226,52 @@ internal sealed class WebServer : IDisposable
         var optionList = new List<LoopOption>();
         string? note = null;
 
-        if (mode is "auto" or "osrm")
+        // Overpass first: one query returns the whole neighbourhood, so it answers in about a second
+        // with several candidates. OSRM needs a probe request per direction, which is why it is the
+        // second choice for "auto" and still available on its own.
+        if (mode is "auto" or "overpass" or "osrm")
         {
-            var candidates = OsrmLoop.BuildOptions(origin, target, out var reason);
-            if (candidates.Count > 0)
-            {
-                foreach (var candidate in candidates)
-                {
-                    optionList.Add(BuildOption(optionList.Count, candidate.Label, "streets", candidate.Route));
-                }
-            }
-            else
-            {
-                note = reason ?? "OSRM 没有返回可用的闭环";
-            }
-        }
+            var order = mode == "osrm"
+                ? new[] { "osrm", "overpass" }
+                : new[] { "overpass", "osrm" };
 
-        if (optionList.Count == 0 && mode is "auto" or "overpass")
-        {
-            var candidates = OverpassLoop.BuildOptions(origin, target, out var reason);
-            if (candidates.Count > 0)
+            foreach (var engine in order)
             {
-                foreach (var candidate in candidates)
+                if (optionList.Count > 0)
                 {
-                    optionList.Add(BuildOption(optionList.Count, candidate.Label, "osm", candidate.Route));
+                    break;
                 }
-            }
-            else
-            {
-                note = Combine(note, reason ?? "Overpass 没有返回可用的闭环");
+
+                if (engine == "overpass")
+                {
+                    var candidates = OverpassLoop.BuildOptions(origin, target, out var reason);
+                    if (candidates.Count > 0)
+                    {
+                        foreach (var candidate in candidates)
+                        {
+                            optionList.Add(BuildOption(optionList.Count, candidate.Label, "osm", candidate.Route));
+                        }
+                    }
+                    else
+                    {
+                        note = Combine(note, reason ?? "Overpass 没有返回可用的闭环");
+                    }
+
+                    continue;
+                }
+
+                var streets = OsrmLoop.BuildOptions(origin, target, out var osrmReason);
+                if (streets.Count > 0)
+                {
+                    foreach (var candidate in streets)
+                    {
+                        optionList.Add(BuildOption(optionList.Count, candidate.Label, "streets", candidate.Route));
+                    }
+                }
+                else
+                {
+                    note = Combine(note, osrmReason ?? "OSRM 没有返回可用的闭环");
+                }
             }
         }
 
@@ -535,7 +552,7 @@ internal sealed class WebServer : IDisposable
         public double? DistanceMeters { get; set; }
         public int? Vertices { get; set; }
 
-        /// <summary>auto (OSRM then Overpass), osrm, overpass or ring.</summary>
+        /// <summary>auto (Overpass then OSRM), overpass, osrm or ring.</summary>
         public string? Engine { get; set; }
 
         /// <summary>Legacy switch: true means "auto".</summary>

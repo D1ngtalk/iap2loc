@@ -10,21 +10,39 @@ namespace Iap2Loc.Protocol;
 /// random walk out plus the shortest way back. Independent of OSRM, which is useful on networks where
 /// the OSRM hosts are blocked.
 ///
-/// IAP2LOC_OVERPASS_BASE overrides the interpreter URL (a mirror, a relay, or the local stub used by
-/// the tests).
+/// IAP2LOC_OVERPASS_BASE overrides the interpreter URL with a comma separated mirror list (a mirror,
+/// a relay, or the local stub used by the tests); the mirrors are tried in order until one answers.
 /// </summary>
 internal static class OverpassLoop
 {
-    private const string DefaultBase = "https://overpass-api.de/api/interpreter";
-    private const int MaxWays = 600;
+    private const string BaseEnv = "IAP2LOC_OVERPASS_BASE";
+    private const int MaxWays = 1500;
     private const int MaxCandidates = 4;
+
+    /// <summary>
+    /// The public interpreter comes first, then mirrors on other continents. The main instance
+    /// rejects automated clients with 406 and is regularly at capacity, so a second and third URL are
+    /// not decoration: without them the feature degrades to the synthetic ring on most days.
+    /// </summary>
+    private static readonly string[] DefaultMirrors =
+    {
+        "https://overpass-api.de/api/interpreter",
+        "https://overpass.openstreetmap.fr/api/interpreter",
+        "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+        "https://overpass.kumi.systems/api/interpreter",
+    };
 
     private static readonly Lazy<HttpClient> SharedClient = new(CreateClient);
 
-    private static string BaseUrl =>
-        Environment.GetEnvironmentVariable("IAP2LOC_OVERPASS_BASE") is { Length: > 0 } custom
-            ? custom.TrimEnd('/')
-            : DefaultBase;
+    /// <summary>
+    /// Per-mirror budget: a healthy interpreter answers a neighbourhood query in a few seconds. The
+    /// main instance is regularly at capacity and then simply hangs, so this stays short enough that
+    /// the next mirror is reached quickly.
+    /// </summary>
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(8);
+
+    /// <summary>Stop walking the mirror list once the console has waited long enough.</summary>
+    private static readonly TimeSpan TotalBudget = TimeSpan.FromSeconds(30);
 
     private static HttpClient Client => SharedClient.Value;
 
@@ -38,9 +56,23 @@ internal static class OverpassLoop
             handler.UseProxy = true;
         }
 
-        return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
+        var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
+
+        // Every public Overpass instance keys its policy off these headers: without a meaningful
+        // User-Agent the main instance answers 406, private.coffee 429, and the French mirror 403.
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
+        client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+        return client;
     }
 
+    /// <summary>Identifies the client, which the Overpass usage policy asks for.</summary>
+    internal const string UserAgent = "iap2loc/1.0 (+https://github.com/D1ngtalk/iap2loc)";
+
+    /// <summary>
+    /// Returns up to <see cref="MaxCandidates"/> loops on the real street network, ordered by how close
+    /// their length is to the target. An empty list means no mirror could help; <paramref name="error"/>
+    /// then names the hosts that were tried and why each failed.
+    /// </summary>
     public static IReadOnlyList<LoopCandidate> BuildOptions(
         GeoPoint origin,
         double targetMeters,
@@ -48,36 +80,94 @@ internal static class OverpassLoop
     {
         error = null;
         var target = Math.Clamp(targetMeters, 200, LoopRoute.MaxLengthMeters);
-        var radius = Math.Clamp(target * 0.75, 300, 5000);
 
-        var ways = Fetch(origin, radius, out error);
-        if (ways is null || ways.Count == 0)
+        // The way cap is on the number of ways, not on the area, so a tighter box around the point
+        // returns the same count of streets over less ground: a denser, better connected graph. A loop
+        // of length L needs a network spanning roughly L/3, which is what this radius provides.
+        var radius = Math.Clamp(target * 0.40, 350, 3500);
+
+        var failures = new List<string>();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var mirror in RoutingEndpoint.Resolve(BaseEnv, DefaultMirrors))
         {
-            error ??= "附近没有取到路网";
-            return Array.Empty<LoopCandidate>();
+            if (watch.Elapsed > TotalBudget && failures.Count > 0)
+            {
+                failures.Add("已到等待上限，停止重试");
+                break;
+            }
+
+            var ways = Fetch(mirror, origin, radius, out var reason);
+            if (ways is null || ways.Count == 0)
+            {
+                failures.Add($"{RoutingEndpoint.Label(mirror)}：{reason ?? "没有取到路网"}");
+                continue;
+            }
+
+            var candidates = BuildFrom(ways, origin, target, out var buildError);
+            if (candidates.Count == 0)
+            {
+                // The data arrived, so another mirror would return the same streets: stop here.
+                error = $"Overpass 数据里没有闭环：{buildError}";
+                return Array.Empty<LoopCandidate>();
+            }
+
+            RoutingEndpoint.Remember(BaseEnv, mirror);
+            return candidates;
         }
 
+        error = Summarize("Overpass 不可达", failures);
+        return Array.Empty<LoopCandidate>();
+    }
+
+    /// <summary>
+    /// Overpass returns a capped, id-ordered slice of the ways around the point, so the graph comes back
+    /// in fragments: the node closest to the point is often a stub a few metres away whose whole
+    /// component is one 100 m block. Walking that fragment can never produce a kilometre loop, so the
+    /// start is the closest node of the largest component instead.
+    /// </summary>
+    internal static IReadOnlyList<LoopCandidate> BuildFrom(
+        IReadOnlyList<IReadOnlyList<GeoPoint>> ways,
+        GeoPoint origin,
+        double target,
+        out string? error)
+    {
+        error = null;
         var graph = Graph.Build(ways);
-        var start = graph.Nearest(origin);
+        var component = graph.LargestComponent();
+        var start = graph.Nearest(origin, component);
         if (start < 0)
         {
             error = "附近没有可以行走的道路";
             return Array.Empty<LoopCandidate>();
         }
 
-        var candidates = new List<LoopCandidate>();
+        // The way back is a shortest path, so a fixed outward goal yields wildly different totals:
+        // walking out 600 m and returning 200 m gives an 800 m loop. Cycling the goal and the seed
+        // covers both a straight out-and-back and a winding walk.
+        var ratios = new[] { 0.45, 0.62, 0.78, 0.90, 0.98 };
+        var found = new List<(LoopCandidate Candidate, double Deviation)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        for (var attempt = 0; attempt < 40 && candidates.Count < MaxCandidates; attempt++)
+        for (var attempt = 0; attempt < 60; attempt++)
         {
-            var route = graph.RandomLoop(start, target, new Random(attempt * 7919 + 17));
+            var ratio = ratios[attempt % ratios.Length];
+            var seed = attempt / ratios.Length;
+            var route = graph.RandomLoop(start, target * ratio, new Random(seed * 7919 + 17));
             if (route is null)
             {
                 continue;
             }
 
             var length = LoopRoute.Length(route);
-            if (length <= 1 || Math.Abs(length - target) / target > 0.25)
+            var deviation = Math.Abs(length - target) / target;
+            if (length <= 1 || deviation > 0.28)
+            {
+                continue;
+            }
+
+            // Walking a 5 m stub back and forth also accumulates hundreds of metres. A real walk
+            // covers ground, so the route must span a sane fraction of the distance it claims.
+            if (!Covers(route, length))
             {
                 continue;
             }
@@ -87,18 +177,72 @@ internal static class OverpassLoop
                 continue;
             }
 
-            candidates.Add(new LoopCandidate($"路网 {candidates.Count + 1}", route, length));
+            found.Add((new LoopCandidate($"路网 {found.Count + 1}", route, length), deviation));
         }
 
-        if (candidates.Count == 0)
+        if (found.Count == 0)
         {
-            error ??= "路网里没有找到接近目标长度的闭环";
+            error = $"附近路网连不成 {target:F0} m 的闭环（最大连通块 {component.Count} 个路口）";
             return Array.Empty<LoopCandidate>();
         }
 
-        return candidates
-            .OrderBy(candidate => Math.Abs(candidate.LengthMeters - target))
+        // Prefer loops within 15% of the request; only widen to the 25% tolerance when the street
+        // layout leaves nothing closer, so the console does not silently offer a 950 m "1200 m" walk.
+        var close = found.Where(entry => entry.Deviation <= 0.15).ToList();
+        var chosen = close.Count > 0 ? close : found.Where(entry => entry.Deviation <= 0.25).ToList();
+        if (chosen.Count == 0)
+        {
+            chosen = found;
+        }
+
+        return chosen
+            .OrderBy(entry => entry.Deviation)
+            .Take(MaxCandidates)
+            .Select((entry, index) => entry.Candidate with { Label = $"路网 {index + 1}" })
             .ToArray();
+    }
+
+    /// <summary>
+    /// Whether the route actually travels: the bounding box of the points has to reach at least 15% of
+    /// the walked length. A path that only paces up and down a short stub fails this, a real loop or a
+    /// straight out-and-back passes.
+    /// </summary>
+    internal static bool Covers(IReadOnlyList<RouteVertex> route, double lengthMeters)
+    {
+        if (route.Count < 2 || lengthMeters <= 0)
+        {
+            return false;
+        }
+
+        double minLat = double.MaxValue, maxLat = double.MinValue;
+        double minLon = double.MaxValue, maxLon = double.MinValue;
+        foreach (var vertex in route)
+        {
+            minLat = Math.Min(minLat, vertex.Point.Latitude);
+            maxLat = Math.Max(maxLat, vertex.Point.Latitude);
+            minLon = Math.Min(minLon, vertex.Point.Longitude);
+            maxLon = Math.Max(maxLon, vertex.Point.Longitude);
+        }
+
+        var diagonal = Geo.Distance(new GeoPoint(minLat, minLon), new GeoPoint(maxLat, maxLon));
+        return diagonal >= Math.Max(30, lengthMeters * 0.15);
+    }
+
+    /// <summary>One line for the console: the first failures, so the note stays readable.</summary>
+    internal static string Summarize(string prefix, IReadOnlyList<string> failures)
+    {
+        if (failures.Count == 0)
+        {
+            return prefix;
+        }
+
+        var text = string.Join("；", failures.Take(2));
+        if (failures.Count > 2)
+        {
+            text += $"；另有 {failures.Count - 2} 个镜像失败";
+        }
+
+        return text.Length > 180 ? text[..180] + "…" : text;
     }
 
     private static string Signature(IReadOnlyList<RouteVertex> route)
@@ -115,20 +259,25 @@ internal static class OverpassLoop
         return builder.ToString();
     }
 
-    private static List<IReadOnlyList<GeoPoint>>? Fetch(GeoPoint origin, double radius, out string? error)
+    private static List<IReadOnlyList<GeoPoint>>? Fetch(
+        string baseUrl,
+        GeoPoint origin,
+        double radius,
+        out string? error)
     {
         error = null;
         var query =
-            "[out:json][timeout:25];" +
+            "[out:json][timeout:20];" +
             $"way(around:{radius:F0},{Lat(origin)},{Lon(origin)})" +
             "[highway~\"^(footway|path|pedestrian|living_street|residential|service|unclassified|tertiary)$\"]" +
             $";out geom {MaxWays};";
 
-        var url = $"{BaseUrl}?data={Uri.EscapeDataString(query)}";
+        var url = $"{baseUrl}?data={Uri.EscapeDataString(query)}";
 
         try
         {
-            var payload = Client.GetStringAsync(url).GetAwaiter().GetResult();
+            using var timeout = new CancellationTokenSource(RequestTimeout);
+            var payload = Client.GetStringAsync(url, timeout.Token).GetAwaiter().GetResult();
             var brace = payload.IndexOf('{');
             if (brace > 0)
             {
@@ -181,7 +330,14 @@ internal static class OverpassLoop
         }
         catch (Exception exception)
         {
-            error = $"Overpass 不可达：{exception.Message}";
+            error = exception switch
+            {
+                OperationCanceledException => $"Overpass 超时（{RequestTimeout.TotalSeconds:F0}s）",
+                HttpRequestException { StatusCode: HttpStatusCode.NotAcceptable } =>
+                    "Overpass 拒绝了这个客户端（406）",
+                _ => $"Overpass 失败：{exception.Message}",
+            };
+
             return null;
         }
     }
@@ -219,11 +375,28 @@ internal static class OverpassLoop
             return graph;
         }
 
-        public int Nearest(GeoPoint origin)
+        public int Nearest(GeoPoint origin, IReadOnlyCollection<int>? allowed = null)
         {
             var best = -1;
             var bestDistance = double.MaxValue;
-            for (var index = 0; index < _points.Count; index++)
+            if (allowed is null)
+            {
+                for (var index = 0; index < _points.Count; index++)
+                {
+                    Consider(index);
+                }
+            }
+            else
+            {
+                foreach (var index in allowed)
+                {
+                    Consider(index);
+                }
+            }
+
+            return best;
+
+            void Consider(int index)
             {
                 var distance = Geo.Distance(origin, _points[index]);
                 if (distance < bestDistance)
@@ -232,14 +405,55 @@ internal static class OverpassLoop
                     best = index;
                 }
             }
+        }
 
-            return best;
+        /// <summary>
+        /// Every node reachable from the biggest group in the graph. The fetched ways arrive in
+        /// fragments, and only the largest fragment is dense enough to carry a loop of the asked length.
+        /// </summary>
+        public IReadOnlyCollection<int> LargestComponent()
+        {
+            var assigned = new bool[_points.Count];
+            List<int> largest = new();
+
+            for (var start = 0; start < _points.Count; start++)
+            {
+                if (assigned[start])
+                {
+                    continue;
+                }
+
+                var group = new List<int>();
+                var queue = new Queue<int>();
+                queue.Enqueue(start);
+                assigned[start] = true;
+                while (queue.Count > 0)
+                {
+                    var node = queue.Dequeue();
+                    group.Add(node);
+                    foreach (var edge in _edges[node])
+                    {
+                        if (!assigned[edge.To])
+                        {
+                            assigned[edge.To] = true;
+                            queue.Enqueue(edge.To);
+                        }
+                    }
+                }
+
+                if (group.Count > largest.Count)
+                {
+                    largest = group;
+                }
+            }
+
+            return largest;
         }
 
         /// <summary>Random walk outwards, then the shortest way back; both follow the ways above.</summary>
-        public IReadOnlyList<RouteVertex>? RandomLoop(int start, double targetMeters, Random random)
+        public IReadOnlyList<RouteVertex>? RandomLoop(int start, double goalMeters, Random random)
         {
-            if (_edges[start].Count == 0)
+            if (_edges[start].Count == 0 || goalMeters <= 0)
             {
                 return null;
             }
@@ -248,7 +462,7 @@ internal static class OverpassLoop
             var length = 0.0;
             var current = start;
             var previous = -1;
-            var goal = targetMeters / 2;
+            var goal = goalMeters;
 
             for (var step = 0; step < 4000 && length < goal; step++)
             {

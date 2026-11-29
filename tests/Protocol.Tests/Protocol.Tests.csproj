@@ -17,6 +17,9 @@
     <Compile Include="..\..\Protocol\LocationTarget.cs" Link="Protocol\LocationTarget.cs" />
     <Compile Include="..\..\Protocol\TrackMotion.cs" Link="Protocol\TrackMotion.cs" />
     <Compile Include="..\..\Protocol\LoopRoute.cs" Link="Protocol\LoopRoute.cs" />
+    <Compile Include="..\..\Protocol\RoutingEndpoint.cs" Link="Protocol\RoutingEndpoint.cs" />
+    <Compile Include="..\..\Protocol\OsrmLoop.cs" Link="Protocol\OsrmLoop.cs" />
+    <Compile Include="..\..\Protocol\OverpassLoop.cs" Link="Protocol\OverpassLoop.cs" />
   </ItemGroup>
 
 </Project>
