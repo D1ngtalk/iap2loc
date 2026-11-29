@@ -32,6 +32,10 @@
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.danger { color: var(--bad); border-color: #e8c4c4; }
   button.mini { padding: 2px 8px; font-size: 12px; }
+  .loopoptions { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 10px; }
+  .loopoptions button { text-align: left; display: flex; gap: 8px; align-items: baseline; white-space: normal; }
+  .loopoptions button.active { border-color: var(--accent); color: var(--accent); background: #eff5fc; }
+  .loopoptions button .sub { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--muted); }
   main { flex: 1; display: flex; min-height: 0; }
   #map { flex: 1; min-width: 0; }
   aside { width: 400px; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
@@ -155,6 +159,24 @@
           </div>
           <div class="row"><label>速度 km/h</label><input id="pathSpeed" type="number" min="0.5" step="0.5" value="5" /></div>
           <div class="row"><label>循环</label><input id="pathLoop" type="checkbox" checked /><span class="hint" style="margin:0">到终点后从头再来</span></div>
+          <div class="row"><label>起点</label>
+            <input id="autoLat" class="compact" type="number" step="0.000001" placeholder="纬度" />
+            <input id="autoLon" class="compact" type="number" step="0.000001" placeholder="经度" />
+          </div>
+          <div class="row"><label>目标距离</label>
+            <input id="autoLength" class="compact" type="number" min="100" max="20000" step="50" value="1200" />
+            <span class="unit">m</span>
+            <button id="autoLoop" class="mini">生成闭环并开始</button>
+          </div>
+          <div class="row"><label>路网来源</label>
+            <select id="autoEngine" class="compact">
+              <option value="auto" selected>自动（OSRM → Overpass → 环形）</option>
+              <option value="osrm">OSRM 街道</option>
+              <option value="overpass">Overpass 街道</option>
+              <option value="ring">环形（合成）</option>
+            </select>
+          </div>
+          <div id="loopOptions" class="loopoptions" style="display:none"></div>
           <div class="readout" id="pathProgress" style="display:none"><span>已走</span><span id="pathProgressText">—</span></div>
         </div>
         <div class="row"><label>随机偏移</label>
@@ -289,6 +311,9 @@ const S = {
             jitterAccuracy: false, accuracyMin: 3, accuracyMax: 12,
             jitterAltitude: false, altitudeMin: 5, altitudeMax: 20 },
   route: [],
+  routeEngine: 'manual',
+  loopOptions: [],
+  loopIndex: 0,
   pathSpeed: 5,
   pathLoop: true,
   rate: 250, identity: '', transport: 'bt', host: '127.0.0.1', port: 8738,
@@ -327,6 +352,7 @@ function addOnMap(lat, lon) {
   if (S.mode === 'path') {
     S.route.forEach(point => { point.time = null; });
     S.route.push({ lat: +clampLat(wLat).toFixed(6), lon: +wrapLon(wLon).toFixed(6), alt: null, time: null });
+    S.routeEngine = 'manual';
     renderRoute();
     markDirty();
     return;
@@ -506,6 +532,7 @@ el('routeClear').addEventListener('click', () => {
   if (S.route.length === 0) return;
   if (!confirm('清空整条路径？')) return;
   S.route = [];
+  S.routeEngine = 'manual';
   renderRoute();
   markDirty();
 });
@@ -528,6 +555,7 @@ el('gpxFile').addEventListener('change', async event => {
   }
 
   S.route = downsample(points, 5000);
+  S.routeEngine = 'gpx';
   if (S.mode !== 'path') S.mode = 'path';
   renderModes();
   fitRoute();
@@ -536,6 +564,122 @@ el('gpxFile').addEventListener('change', async event => {
   notify('已导入 ' + S.route.length + ' 个点，' + (routeLength() / 1000).toFixed(2) + ' km' +
     (duration > 0 ? '，时长 ' + formatDuration(duration) : ''));
 });
+
+/* ---------- auto loop from one point ---------- */
+
+function syncAutoFields() {
+  el('autoLat').value = S.target.lat.toFixed(6);
+  el('autoLon').value = S.target.lon.toFixed(6);
+  const length = routeLength();
+  if (length >= 100) el('autoLength').value = Math.round(length);
+}
+
+function engineName(engine) {
+  return engine === 'streets' ? 'OSRM 街道'
+    : engine === 'osm' ? 'OSM 路网'
+    : engine === 'ring' ? '环形'
+    : engine === 'gpx' ? 'GPX'
+    : '手动';
+}
+
+function mapOption(option) {
+  return {
+    label: option.label,
+    engine: option.engine,
+    lengthMeters: option.lengthMeters,
+    points: option.points,
+    route: (option.route || []).map(point => ({
+      lat: +clampLat(point.latitude).toFixed(6),
+      lon: +wrapLon(point.longitude).toFixed(6),
+      alt: point.altitude == null ? null : point.altitude,
+      time: point.timeMs == null ? null : point.timeMs
+    }))
+  };
+}
+
+function renderLoopOptions() {
+  const box = el('loopOptions');
+  if (!S.loopOptions.length) {
+    box.style.display = 'none';
+    box.innerHTML = '';
+    return;
+  }
+
+  box.style.display = 'flex';
+  box.innerHTML = '';
+  S.loopOptions.forEach((option, index) => {
+    const button = document.createElement('button');
+    button.className = 'mini' + (index === S.loopIndex ? ' active' : '');
+    button.innerHTML = '选项 ' + (index + 1) + ' · ' + escapeHtml(option.label) +
+      ' <span class="sub">' + (option.lengthMeters / 1000).toFixed(2) + ' km · ' + option.points + ' 点 · ' +
+      engineName(option.engine) + '</span>';
+    button.addEventListener('click', () => selectLoopOption(index));
+    box.appendChild(button);
+  });
+}
+
+async function selectLoopOption(index) {
+  const option = S.loopOptions[index];
+  if (!option) return;
+
+  S.loopIndex = index;
+  S.mode = 'path';
+  S.routeEngine = option.engine;
+  S.route = option.route.map(point => ({ ...point }));
+  renderLoopOptions();
+  renderModes();
+  fitRoute();
+
+  const applied = await applyTarget();
+  if (applied) notify('已切换到选项 ' + (index + 1) + ' · ' + option.label);
+}
+
+el('autoLoop').addEventListener('click', async () => {
+  const lat = parseFloat(el('autoLat').value);
+  const lon = parseFloat(el('autoLon').value);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+    notify('请先填写起点经纬度', 'error');
+    return;
+  }
+
+  const length = Math.max(100, num('autoLength', 1200));
+  const engine = el('autoEngine').value;
+  notify('正在生成候选路线…');
+
+  const result = await postJson('/api/route/loop', {
+    latitude: lat, longitude: lon, distanceMeters: length, engine
+  });
+  if (!result || !result.ok) {
+    notify((result && result.error) || '生成闭环失败', 'error');
+    return;
+  }
+
+  S.target.lat = clampLat(lat);
+  S.target.lon = wrapLon(lon);
+  S.loopOptions = (result.options || []).map(mapOption);
+  S.loopIndex = 0;
+  renderTarget(true);
+  renderLoopOptions();
+
+  if (!S.loopOptions.length) {
+    notify('没有可用的候选路线', 'error');
+    return;
+  }
+
+  await selectLoopOption(0);
+  notify('已生成 ' + S.loopOptions.length + ' 条候选，默认选项 1' +
+    (result.note ? '（' + result.note + '）' : ' · 点其它选项可切换'));
+});
+
+async function loadLoopOptions() {
+  const data = await getJson('/api/route/options');
+  if (!data || !data.options || !data.options.length) return;
+  S.loopOptions = data.options.map(mapOption);
+  const applied = routeLength();
+  const match = S.loopOptions.findIndex(option => Math.abs(option.lengthMeters - applied) < 1.5);
+  S.loopIndex = match < 0 ? 0 : match;
+  renderLoopOptions();
+}
 
 function parseGpx(text) {
   const doc = new DOMParser().parseFromString(text, 'application/xml');
@@ -662,7 +806,7 @@ function buildPayload(tolerateEmptyRoute) {
     quality: S.target.quality, satellites: S.target.satellites,
     jitterAltitude: S.target.jitterAltitude, altitudeMin: S.target.altitudeMin, altitudeMax: S.target.altitudeMax,
     rate: S.rate,
-    pathSpeedKmh: S.pathSpeed, pathLoop: S.pathLoop,
+    pathSpeedKmh: S.pathSpeed, pathLoop: S.pathLoop, routeEngine: S.routeEngine,
     route: mode === 'path'
       ? S.route.map(point => ({ latitude: clampLat(point.lat), longitude: wrapLon(point.lon), altitude: point.alt, time: point.time }))
       : null
@@ -712,8 +856,12 @@ function renderApplied(target) {
   const suffix = extra.length ? ' · ' + extra.join(' · ') : '';
 
   if (target.mode === 'path' && target.routePoints >= 2) {
+    const listening = (S.sessions || []).some(session => session.subscribed);
+    const engineLabel = target.routeEngine && target.routeEngine !== 'manual' ? engineName(target.routeEngine) : '';
     el('appliedText').textContent = '路径 · ' + target.routePoints + ' 点 / ' +
-      (target.routeLengthMeters / 1000).toFixed(2) + ' km · 已走 ' + Math.round(target.pathTravelledMeters) + ' m' + suffix;
+      (target.routeLengthMeters / 1000).toFixed(2) + ' km · 已走 ' + Math.round(target.pathTravelledMeters) + ' m' + suffix +
+      (engineLabel ? ' · ' + engineLabel : '') +
+      (listening ? '' : ' · 手机未订阅，路径冻结');
     el('pathProgress').style.display = 'flex';
     el('pathProgressText').textContent = Math.round(target.pathTravelledMeters) + ' / ' +
       Math.round(target.routeLengthMeters) + ' m';
@@ -981,11 +1129,103 @@ function renderWarning(text) {
   box.style.display = 'block';
 }
 
+/* ---------- server state hydration ---------- */
+// The tool can be driven from outside the page (another tab, curl, a script). When the server
+// state changes and the form has no unsaved edits, adopt it so the panel always shows what the
+// phone is actually being fed.
+
+let serverSig = '';
+
+function serverTargetSig(target) {
+  return [
+    target.mode,
+    target.routePoints, Math.round((target.routeLengthMeters || 0) * 10),
+    target.pathSpeedMps, target.pathLoop,
+    target.accuracy, target.altitude, target.quality, target.satellites,
+    target.routeSignature, target.route ? target.route.length : 0, target.routeEngine,
+    target.jitterMeters, target.jitterAccuracy, target.accuracyMin, target.accuracyMax,
+    target.jitterAltitude, target.altitudeMin, target.altitudeMax,
+    Number(target.latitude).toFixed(6), Number(target.longitude).toFixed(6)
+  ].join('|');
+}
+
+function hydrateFromState(target) {
+  if (!target) return;
+  const sig = serverTargetSig(target);
+  const first = serverSig === '';
+  if (sig === serverSig) return;
+  serverSig = sig;
+
+  if (!first && dirty) {
+    el('dirtyChip').title = '手机侧设置已更新；点“应用”会用当前表单覆盖它';
+    return;
+  }
+
+  adoptServerState(target);
+}
+
+function adoptServerState(target) {
+  S.mode = target.mode === 'path' ? 'path' : 'point';
+
+  if (Number.isFinite(target.latitude)) S.target.lat = clampLat(target.latitude);
+  if (Number.isFinite(target.longitude)) S.target.lon = wrapLon(target.longitude);
+  if (target.altitude != null) S.target.alt = target.altitude;
+  if (target.accuracy != null) S.target.accuracy = target.accuracy;
+  if (target.quality != null) S.target.quality = target.quality;
+  if (target.satellites != null) S.target.satellites = target.satellites;
+  S.target.jitterMeters = target.jitterMeters || 0;
+  S.target.jitterAccuracy = !!target.jitterAccuracy;
+  S.target.accuracyMin = target.accuracyMin != null ? target.accuracyMin : S.target.accuracyMin;
+  S.target.accuracyMax = target.accuracyMax != null ? target.accuracyMax : S.target.accuracyMax;
+  S.target.jitterAltitude = !!target.jitterAltitude;
+  S.target.altitudeMin = target.altitudeMin != null ? target.altitudeMin : S.target.altitudeMin;
+  S.target.altitudeMax = target.altitudeMax != null ? target.altitudeMax : S.target.altitudeMax;
+
+  if (target.pathSpeedMps) S.pathSpeed = +(target.pathSpeedMps * 3.6).toFixed(1);
+  S.pathLoop = !!target.pathLoop;
+  S.routeEngine = target.routeEngine || 'manual';
+
+  S.route = (target.route || []).map(point => ({
+    lat: +clampLat(point.latitude).toFixed(6),
+    lon: +wrapLon(point.longitude).toFixed(6),
+    alt: point.altitude == null ? null : point.altitude,
+    time: point.timeMs == null ? null : point.timeMs
+  }));
+
+  syncInputs();
+  syncAutoFields();
+  renderTarget(true);
+  renderModes();
+  renderRouteInfo();
+  markClean();
+}
+
+function syncInputs() {
+  el('lat').value = S.target.lat.toFixed(6);
+  el('lon').value = S.target.lon.toFixed(6);
+  el('accuracy').value = S.target.accuracy;
+  el('alt').value = S.target.alt;
+  el('quality').value = S.target.quality;
+  el('satellites').value = S.target.satellites;
+  el('jitterMeters').value = S.target.jitterMeters;
+  el('accuracyMin').value = S.target.accuracyMin;
+  el('accuracyMax').value = S.target.accuracyMax;
+  el('altitudeMin').value = S.target.altitudeMin;
+  el('altitudeMax').value = S.target.altitudeMax;
+  el('pathSpeed').value = S.pathSpeed;
+  el('pathLoop').checked = S.pathLoop;
+  el('jitterAccuracy').checked = S.target.jitterAccuracy;
+  el('jitterAltitude').checked = S.target.jitterAltitude;
+  el('accuracyInput').style.display = S.target.jitterAccuracy ? 'none' : 'flex';
+  el('accuracyRange').style.display = S.target.jitterAccuracy ? 'flex' : 'none';
+}
+
 async function pollState() {
   const state = await getJson('/api/state');
   if (!state) return;
   pillState(state);
   if (state.target) {
+    hydrateFromState(state.target);
     updateResolved(state.target);
     renderApplied(state.target);
   }
@@ -1040,6 +1280,7 @@ window.addEventListener('resize', () => {
 renderTarget(true);
 renderModes();
 markClean();
+syncAutoFields();
 
 try { logVisible = localStorage.getItem('iap2loc.showLog') === '1'; } catch (error) { logVisible = false; }
 setLogVisible(logVisible);
@@ -1047,6 +1288,7 @@ setLogVisible(logVisible);
 loadDevices();
 loadFavorites();
 pollState();
+loadLoopOptions();
 pollLog();
 setInterval(pollState, 900);
 setInterval(pollLog, 1000);

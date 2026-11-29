@@ -32,6 +32,9 @@ internal sealed class WebServer : IDisposable
     private readonly List<LogEntry> _log = new();
     private long _sequence;
 
+    /// <summary>Candidates from the last generation, so a reloaded page can still offer them.</summary>
+    private LoopOption[] _lastOptions = Array.Empty<LoopOption>();
+
     public WebServer(int port, SessionManager manager, FavoriteStore favorites)
     {
         _manager = manager;
@@ -125,6 +128,14 @@ internal sealed class WebServer : IDisposable
                         RespondJson(stream, ApplyTarget(body));
                         return;
 
+                    case "/api/route/loop" when method == "POST":
+                        RespondJson(stream, BuildLoop(body));
+                        return;
+
+                    case "/api/route/options":
+                        RespondJson(stream, new { ok = true, options = _lastOptions });
+                        return;
+
                     case "/api/sessions" when method == "POST":
                         RespondJson(stream, StartSession(body));
                         return;
@@ -190,6 +201,121 @@ internal sealed class WebServer : IDisposable
         _manager.ApplyTarget(payload.ToUpdate(), payload.Rate);
         return new { ok = true, target = _manager.Target.Snapshot() };
     }
+
+    /// <summary>Builds a closed loop of ~DistanceMeters around one point; the console applies it as a path.</summary>
+    private object BuildLoop(string body)
+    {
+        var payload = Deserialize<LoopPayload>(body);
+        if (payload is null)
+        {
+            return new { ok = false, error = "请求格式错误" };
+        }
+
+        if (payload.Latitude is not { } latitude || payload.Longitude is not { } longitude ||
+            double.IsNaN(latitude) || double.IsNaN(longitude) ||
+            Math.Abs(latitude) > 90 || Math.Abs(longitude) > 180)
+        {
+            return new { ok = false, error = "请填写有效的起点经纬度" };
+        }
+
+        var target = payload.DistanceMeters ?? 1200;
+        var origin = new GeoPoint(
+            Geo.NormalizeLatitude(latitude),
+            Geo.NormalizeLongitude(longitude));
+        var mode = (payload.Engine ?? (payload.Streets == true ? "auto" : "ring")).Trim().ToLowerInvariant();
+        var optionList = new List<LoopOption>();
+        string? note = null;
+
+        if (mode is "auto" or "osrm")
+        {
+            var candidates = OsrmLoop.BuildOptions(origin, target, out var reason);
+            if (candidates.Count > 0)
+            {
+                foreach (var candidate in candidates)
+                {
+                    optionList.Add(BuildOption(optionList.Count, candidate.Label, "streets", candidate.Route));
+                }
+            }
+            else
+            {
+                note = reason ?? "OSRM 没有返回可用的闭环";
+            }
+        }
+
+        if (optionList.Count == 0 && mode is "auto" or "overpass")
+        {
+            var candidates = OverpassLoop.BuildOptions(origin, target, out var reason);
+            if (candidates.Count > 0)
+            {
+                foreach (var candidate in candidates)
+                {
+                    optionList.Add(BuildOption(optionList.Count, candidate.Label, "osm", candidate.Route));
+                }
+            }
+            else
+            {
+                note = Combine(note, reason ?? "Overpass 没有返回可用的闭环");
+            }
+        }
+
+        if (optionList.Count == 0)
+        {
+            var ring = LoopRoute.Build(
+                latitude,
+                longitude,
+                target,
+                payload.Vertices ?? LoopRoute.DefaultVertices);
+            optionList.Add(BuildOption(0, "环形", "ring", ring));
+        }
+
+        if (note is not null)
+        {
+            Log.Warn($"路网生成回退：{note}");
+        }
+
+        _lastOptions = optionList.ToArray();
+        var best = _lastOptions[0];
+
+        return new
+        {
+            ok = true,
+            engine = best.Engine,
+            note,
+            options = _lastOptions,
+            selected = 0,
+            lengthMeters = best.LengthMeters,
+            points = best.Points,
+            route = best.Route,
+        };
+    }
+
+    private static LoopOption BuildOption(int index, string label, string engine, IReadOnlyList<RouteVertex> route)
+    {
+        var view = route
+            .Select(vertex => new RoutePointView(
+                Math.Round(vertex.Point.Latitude, 7),
+                Math.Round(vertex.Point.Longitude, 7),
+                vertex.Point.Altitude,
+                null))
+            .ToArray();
+
+        return new LoopOption(
+            index,
+            label,
+            engine,
+            Math.Round(LoopRoute.Length(route), 1),
+            view.Length,
+            view);
+    }
+
+    /// <summary>One candidate the console can offer; the page picks one and applies it as the path.</summary>
+    private sealed record LoopOption(
+        int Index,
+        string Label,
+        string Engine,
+        double LengthMeters,
+        int Points,
+        RoutePointView[] Route);
 
     private object StartSession(string body)
     {
@@ -399,6 +525,23 @@ internal sealed class WebServer : IDisposable
 
     private sealed record LogEntry(long Id, string Time, string Level, string Text);
 
+    private static string Combine(string? note, string next) =>
+        string.IsNullOrWhiteSpace(note) ? next : note + "；" + next;
+
+    private sealed class LoopPayload
+    {
+        public double? Latitude { get; set; }
+        public double? Longitude { get; set; }
+        public double? DistanceMeters { get; set; }
+        public int? Vertices { get; set; }
+
+        /// <summary>auto (OSRM then Overpass), osrm, overpass or ring.</summary>
+        public string? Engine { get; set; }
+
+        /// <summary>Legacy switch: true means "auto".</summary>
+        public bool? Streets { get; set; }
+    }
+
     private sealed class TargetPayload
     {
         public string? Mode { get; set; }
@@ -422,6 +565,9 @@ internal sealed class WebServer : IDisposable
         public double? AltitudeMax { get; set; }
         public int? Rate { get; set; }
 
+        /// <summary>manual, gpx, ring or streets — shown in the console next to the applied route.</summary>
+        public string? RouteEngine { get; set; }
+
         public TargetUpdate ToUpdate() => new()
         {
             Mode = ParseMode(Mode),
@@ -443,6 +589,7 @@ internal sealed class WebServer : IDisposable
             JitterAltitude = JitterAltitude,
             AltitudeMin = AltitudeMin,
             AltitudeMax = AltitudeMax,
+            RouteEngine = RouteEngine,
         };
 
         private static TargetMode? ParseMode(string? text) => text?.Trim().ToLowerInvariant() switch

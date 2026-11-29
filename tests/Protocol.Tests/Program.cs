@@ -69,6 +69,27 @@ Check("a 600 m teleport cools the stream first", TrackMotion.NeedsColdStart(600)
 Check("a 1200 km teleport cools the stream first", TrackMotion.NeedsColdStart(1_200_000));
 Check("a NaN displacement does not trigger a cold start", !TrackMotion.NeedsColdStart(double.NaN));
 
+// ---- synthetic loop: closed, starts on the point, length matches -----------------------------
+foreach (var wanted in new[] { 300.0, 1243.7, 5000.0 })
+{
+    var loop = LoopRoute.Build(22.323783, 114.258266, wanted);
+    var length = LoopRoute.Length(loop);
+    var error = Math.Abs(length - wanted) / wanted;
+    var first = loop[0].Point;
+    var last = loop[^1].Point;
+
+    Check($"ring of {wanted:F0} m is within 1%", error <= 0.01, $"{length:F1} m, {error * 100:F2}%");
+    Check($"ring of {wanted:F0} m starts on the requested point",
+        Math.Abs(first.Latitude - 22.323783) < 1e-9 && Math.Abs(first.Longitude - 114.258266) < 1e-9);
+    Check($"ring of {wanted:F0} m is closed",
+        Math.Abs(first.Latitude - last.Latitude) < 1e-9 && Math.Abs(first.Longitude - last.Longitude) < 1e-9);
+}
+
+var clampedLoop = LoopRoute.Build(0, 0, 5);
+Check("a 5 m request is clamped to the minimum length, not rejected",
+    LoopRoute.Length(clampedLoop) >= LoopRoute.MinLengthMeters * 0.95,
+    $"{LoopRoute.Length(clampedLoop):F0} m");
+
 Console.WriteLine();
 Console.WriteLine(failures == 0 ? "all protocol checks passed" : $"{failures} check(s) failed");
 return failures == 0 ? 0 : 1;

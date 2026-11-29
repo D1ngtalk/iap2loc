@@ -55,6 +55,10 @@ internal sealed class RoutePath
 
     public IReadOnlyList<GeoPoint> Points => _points;
 
+    /// <summary>GPX timestamp of a vertex in seconds, or null when the path has no timeline.</summary>
+    public double? TimeAt(int index) =>
+        _times is not null && index >= 0 && index < _times.Length ? _times[index] : null;
+
     /// <summary>Samples the polyline at a distance from the start, clamped to the ends.</summary>
     public RouteSample At(double travelledMeters)
     {
