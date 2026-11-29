@@ -53,6 +53,12 @@ internal sealed class LocationTarget
     private double _pathAnchorMeters;
     private double _pathAnchorSeconds;
 
+    /// <summary>
+    /// While true the walk stands still. It starts paused: until the phone subscribes nothing is
+    /// listening, so a route applied from a script must not silently drift away from its start.
+    /// </summary>
+    private bool _pathPaused = true;
+
     // Rolled once per target change, then reused by every fix. A point that keeps re-rolling
     // every second looks like a broken GPS, not like a real one.
     private double _resolvedLatitude;
@@ -232,7 +238,9 @@ internal sealed class LocationTarget
     private RouteSample CurrentSample()
     {
         var route = _route!;
-        var elapsed = Math.Max(0, Environment.TickCount64 - _pathAnchorTicks) / 1000.0;
+        var elapsed = _pathPaused
+            ? 0
+            : Math.Max(0, Environment.TickCount64 - _pathAnchorTicks) / 1000.0;
 
         if (route.HasTimeline)
         {
@@ -264,6 +272,40 @@ internal sealed class LocationTarget
         }
 
         _pathAnchorTicks = Environment.TickCount64;
+    }
+
+    /// <summary>
+    /// Freezes the walk where it stands. iOS drops the location subscription whenever the network
+    /// changes, and nothing tells the tool for how long; a wall-clock path would resume hundreds of
+    /// metres further on and reach the phone as a teleport.
+    /// </summary>
+    public void PausePath()
+    {
+        lock (_gate)
+        {
+            if (_pathPaused)
+            {
+                return;
+            }
+
+            RebasePath();
+            _pathPaused = true;
+        }
+    }
+
+    /// <summary>Resumes from the frozen position, so the phone never sees a jump.</summary>
+    public void ResumePath()
+    {
+        lock (_gate)
+        {
+            if (!_pathPaused)
+            {
+                return;
+            }
+
+            _pathPaused = false;
+            _pathAnchorTicks = Environment.TickCount64;
+        }
     }
 
     /// <summary>One roll per target change: a fixed offset, accuracy and altitude for the whole stop.</summary>

@@ -24,15 +24,13 @@ internal sealed class LocationSession : IDisposable
     private double _lastFixLatitude;
     private double _lastFixLongitude;
     private bool _hasLastFix;
+    private long _lastFixTicks;
     private int _intervalMs;
     private int _pushed;
     private bool _disposed;
 
     /// <summary>A displacement beyond this is a new target, not jitter or a path step.</summary>
     private const double JumpThresholdMeters = 100;
-
-    /// <summary>Reported on the jump frame: about 900 km/h, an airliner rather than a teleport.</summary>
-    private const double JumpSpeedMetersPerSecond = 250;
 
     /// <summary>What the phone asked for in 0xFFFA: sentence ids 1/2 and optional periods.</summary>
     private sealed record Subscription(HashSet<int> Sentences, Dictionary<int, int> RequestedMs);
@@ -146,6 +144,7 @@ internal sealed class LocationSession : IDisposable
                     _subscription = ParseSubscription(parameters);
                     _lastSent.Clear();
                     _subscribed = true;
+                    _target.ResumePath();
                     Log.Ok($"rx 0xFFFA StartLocationInformation, {Describe(_subscription)}");
                     Log.Info($"0xFFFA raw parameters: {DescribeRaw(parameters)}");
                     StartTimer();
@@ -157,6 +156,8 @@ internal sealed class LocationSession : IDisposable
                     _subscription = null;
                     Log.Info("rx 0xFFFC StopLocationInformation");
                     StopTimer();
+                    _target.PausePath();
+                    Log.Info("路径已冻结：手机停止订阅，恢复订阅后从当前点继续");
                     break;
 
                 case 0xEA00:
@@ -265,6 +266,7 @@ internal sealed class LocationSession : IDisposable
                 {
                     _lastFixLatitude = fix.Latitude;
                     _lastFixLongitude = fix.Longitude;
+                    _lastFixTicks = Environment.TickCount64;
                     _hasLastFix = true;
                 }
 
@@ -311,8 +313,11 @@ internal sealed class LocationSession : IDisposable
         }
 
         var bearing = Geo.Bearing(from, to);
-        Log.Info($"位置跳变 {distance / 1000:F1} km，该帧按 {JumpSpeedMetersPerSecond:F0} m/s、航向 {bearing:F0}° 上报");
-        return (JumpSpeedMetersPerSecond, bearing);
+        var gap = Math.Max(0.05, (Environment.TickCount64 - _lastFixTicks) / 1000.0);
+        var speed = TrackMotion.JumpSpeed(distance, gap);
+        Log.Info($"位置跳变 {distance / 1000:F1} km / 间隔 {gap:F1} s，" +
+                 $"该帧按 {speed:F1} m/s、航向 {bearing:F0}° 上报");
+        return (speed, bearing);
     }
 
     /// <summary>A sentence is due when its own period elapsed; the device period wins when it asked for one.</summary>
