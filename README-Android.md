@@ -6,7 +6,8 @@
 连接 iPhone、MFi 认证、单点 / 路径模式、GPX 导入、收藏、随机化、多设备、TCP 传输、控制台日志等桌面版的全部功能都在手机上完成，不需要电脑。
 
 > [!IMPORTANT]
-> 需要**合法取得**的 MFi 配件身份（`identity.pk8` + `certificate.p7b`）。普通版需自行导入；内置身份版由发布者在构建时注入，无需另行导入；
+> 需要**合法取得**的 MFi 配件身份（`identity.pk8` + `certificate.p7b`），安装后需在 App 内自行导入。
+> 本仓库的源码与 CI **不会**打包任何身份材料：APK 里没有私钥，也没有证书。
 > 不保证 iOS 一定采用配件定位；iOS 26 及以上需要按说明[刷新定位缓存](README.md#在设备上切换定位源)。
 
 ## 下载与要求
@@ -16,7 +17,7 @@
 | 安装包 | [Releases](https://github.com/D1ngtalk/iap2loc/releases) 中的 `iap2loc-android.apk`（约 1.5 MB） |
 | 安卓手机 | Android 8.0 及以上，有经典蓝牙 |
 | iPhone | iOS 12 – 27 |
-| MFi 身份 | 普通版需导入 `identity.pk8`（PKCS#8 DER 格式 P-256 私钥）与 `certificate.p7b`（证书链）；内置身份版无需导入 |
+| MFi 身份 | 需导入 `identity.pk8`（PKCS#8 DER 格式 P-256 私钥）与 `certificate.p7b`（证书链） |
 
 安装时如果系统提示「未知来源」，在提示里允许本次安装即可。只从你信任的来源下载 APK，并可用同一 Release 中的 `iap2loc-android.apk.sha256` 校验。
 
@@ -27,7 +28,7 @@
 1. **欢迎**：需要准备什么、工作原理和使用须知。
 2. **权限**：「附近的设备」（蓝牙）与蓝牙开关是必需的；通知推荐打开；位置用于把控制台的默认位置设为手机当前位置，以及「当前位置」按钮，可以不给（默认位置则为上海人民广场附近）。Android 11 及以下用「位置」权限代替「附近的设备」来搜索蓝牙。
 3. **后台运行**：关闭电池优化，并按你的手机品牌（小米、华为 / 荣耀、OPPO / realme / 一加、vivo / iQOO、三星等）给出放行后台的具体路径。
-4. **MFi 身份**：普通版选择 `identity.pk8` 和 `certificate.p7b`（也可以选包含它们的 `.zip`，支持 PEM 格式私钥）；内置身份版直接显示已就绪。App 会显示私钥类型、证书主题与有效期，并检查私钥和证书是否匹配，相当于桌面版的 `inspect-identity`。完整的手动导入文件对优先；只导入一份时提示补齐，并继续使用内置身份（如有）。删除导入文件后恢复使用内置身份。
+4. **MFi 身份**：选择 `identity.pk8` 和 `certificate.p7b`（也可以选包含它们的 `.zip`，支持 PEM 格式私钥）。App 会显示私钥类型、证书主题与有效期，并检查私钥和证书是否匹配，相当于桌面版的 `inspect-identity`。完整的手动导入文件对优先；只导入一份时提示补齐。删除导入文件后回到「没有身份」的状态。
 5. **配对 iPhone**：在 iPhone 上停留在「设置 → 蓝牙」页面，在 App 里搜索并配对，或改用系统蓝牙设置配对。App 会尝试检测 iPhone 的 iAP2 服务。
 6. **连接测试**：自动连接选中的 iPhone，逐项显示「蓝牙连接 → iAP2 链路 → 配件识别 → MFi 认证 → iPhone 请求定位」，失败时给出对应的处理办法。
 7. **iPhone 设置**：按步骤让 iPhone 改用 iap2loc 的定位；iPhone 开始请求定位后会实时显示已发送的条数。
@@ -84,7 +85,7 @@
 | 桌面版 | 安卓版 |
 | --- | --- |
 | `serve --port` | 设置 → 控制台 → 端口 |
-| `--identity` | 控制台「MFi密钥」留空时，优先使用引导或设置里完整导入的身份，否则使用 APK 内置身份（如有） |
+| `--identity` | 控制台「MFi密钥」留空时，使用引导或设置里完整导入的身份 |
 | `--fixed-identity` | 关闭「每次启动更换配件身份」 |
 | `--fixed-adapter` | 关闭「上报随机蓝牙地址」后用「手动填写地址」 |
 | `-v` / `--verbose` | 打开「详细协议日志」 |
@@ -94,7 +95,7 @@
 
 安卓不允许普通 App 读取本机蓝牙地址，所以默认上报一个随机生成并固定保存的地址（与桌面版的随机地址行为相同，iOS 接受改写后的地址）。
 
-配置与收藏保存在 App 私有目录的 `iap2loc.json`，格式与桌面版相同；手动导入的 MFi 身份保存在私有目录的 `identity/` 中。两者都不会被系统备份或换机迁移带走。内置身份保存在 APK 的 `assets/offline-mfi/` 中。
+配置与收藏保存在 App 私有目录的 `iap2loc.json`，格式与桌面版相同；手动导入的 MFi 身份保存在私有目录的 `identity/` 中。两者都不会被系统备份或换机迁移带走。
 
 ## 故障排查
 
@@ -132,23 +133,25 @@ bash ../scripts/smoke-android.sh app/build/outputs/apk/release/app-release.apk  
 
 控制台页面直接取自仓库根目录的 `Web/index.html`，修改网页会同时作用于桌面版和安卓版。
 
-### APK 签名
+### 签名与 CI
 
-发布版应使用固定的签名密钥，以便后续覆盖升级。可用以下命令生成密钥库，并妥善离线备份；**不要把密钥库提交到仓库**：
+工作流 [`.github/workflows/android.yml`](.github/workflows/android.yml) 会：用 C# 源码重新生成对照数据并运行核心与 App 身份加载单元测试、与 C# 链路层做互通测试、构建并 lint 发布版 APK、在模拟器上安装启动并测试控制台与 JSON API。推送 `v*` 标签时，[统一发布工作流](.github/workflows/release.yml) 调用此流程，并等待 Windows、macOS 和 Android 全部通过后统一创建和发布 Release；单平台手动发布与重跑仍可向已有 Release 附加 APK。脚本测试与 App 单元测试在 PR 中也会执行，无需真实密钥。标签格式和重跑方法见[自动发布说明](README.md#推标签自动发布)。
 
-```bash
-keytool -genkeypair -v -keystore release.jks -keyalg RSA -keysize 4096 -validity 10000 -alias iap2loc
-```
+所有 Android CI 入口的 `versionCode` 统一按本次 GitHub run 的 `created_at` 计算：距 `2020-01-01 00:00:00 UTC` 的秒数加 `1,000,000`，并检查 `1..2,100,000,000` 的范围。切换工作流不会从小编号重新开始；重跑同一 run 编号保持不变，同秒创建的运行可以同号。`versionName` 为去掉 `v` 的标签，分支测试构建使用开发版名称。本地 Gradle 默认编号仍为 `1`，若需覆盖 CI 安装包，请通过 `-PappVersionCode` 明确指定不小于已安装版本的编号。
 
-本地构建时通过环境变量 `IAP2LOC_KEYSTORE`、`IAP2LOC_KEYSTORE_PASSWORD`、`IAP2LOC_KEY_ALIAS`、`IAP2LOC_KEY_PASSWORD` 使用自己的密钥；`IAP2LOC_KEYSTORE` 应指向密钥库文件。未配置时使用本机调试密钥签名，可用于安装测试。
+发布版必须用项目自己的签名密钥签名（安卓拒绝用不同签名的安装包覆盖升级）。在仓库 Secrets 中配置：
 
-### 打包内置 MFi 身份
+| Secret | 内容 |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | `base64 -w0 release.jks` 的输出 |
+| `ANDROID_KEYSTORE_PASSWORD` | 密钥库密码 |
+| `ANDROID_KEY_ALIAS` | 密钥别名 |
+| `ANDROID_KEY_PASSWORD` | 密钥密码 |
 
-将 `IAP2LOC_MFI_ASSETS` 指向包含 `offline-mfi/identity.pk8` 和 `offline-mfi/certificate.p7b` 的绝对目录，Gradle 会把它们加入 Release APK；Debug 构建不打包这些文件。私钥应为未加密的 PKCS#8 DER 格式 P-256 私钥，证书链应为 PKCS#7 DER 格式，两者必须匹配。
+可用 `keytool -genkeypair -v -keystore release.jks -keyalg RSA -keysize 4096 -validity 10000 -alias iap2loc` 生成密钥库，并妥善离线备份；**不要把密钥库提交到仓库**。
+未配置时，普通构建会用临时调试密钥签名（可安装测试），但发布步骤会失败，不会把调试签名的 APK 发到 Release。
 
-App 优先使用控制台显式指定的身份目录，其次使用完整的手动导入文件对，最后使用完整的 APK 内置身份；不会混用不同来源的单个文件。只导入一份自定义文件时会持续提示缺失文件，并继续使用内置身份；普通版没有内置身份时仍可连接和识别，但无法完成认证。补齐两份文件后切换到导入身份，删除导入文件后恢复内置身份。显式指定的目录有误或完整导入文件对无法解析时会报错，不会静默切换来源。
-
-**内置身份会随 APK 分发，任何持有 APK 的人都可以解压提取，发布者应确认材料可再分发。**
+本地构建时可以通过环境变量 `IAP2LOC_KEYSTORE`、`IAP2LOC_KEYSTORE_PASSWORD`、`IAP2LOC_KEY_ALIAS`、`IAP2LOC_KEY_PASSWORD` 使用自己的密钥。
 
 ## 限制
 
