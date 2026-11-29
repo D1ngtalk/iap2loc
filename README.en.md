@@ -208,6 +208,10 @@ but MFi authentication cannot complete. **Do not commit keys,
 certificates, secrets from configuration files, or logs containing real
 device information to GitHub.**
 
+The console asks for the directory once and stores it in the configuration
+file (`identityDirectory`), so sessions started after a restart keep
+authenticating; `--identity` also applies to `serve` and overrides the file.
+
 ## Building from source and CI
 
 ```bash

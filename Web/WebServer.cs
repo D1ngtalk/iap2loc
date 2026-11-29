@@ -348,13 +348,24 @@ internal sealed class WebServer : IDisposable
             return new { ok = false, error = "请先选择设备" };
         }
 
+        // The console field wins; otherwise the directory remembered from the last session (or from
+        // --identity) is used, so a restart does not silently drop authentication.
+        var identityDirectory = string.IsNullOrWhiteSpace(payload.Identity)
+            ? _manager.IdentityDirectory
+            : payload.Identity.Trim();
+        if (!string.IsNullOrWhiteSpace(payload.Identity) &&
+            !string.Equals(identityDirectory, _manager.IdentityDirectory, StringComparison.OrdinalIgnoreCase))
+        {
+            _manager.SetIdentityDirectory(identityDirectory);
+        }
+
         var request = new RunRequest
         {
             Transport = transport,
             Mac = payload.Mac,
             Host = payload.Host,
             Port = payload.Port ?? 0,
-            IdentityDirectory = payload.Identity,
+            IdentityDirectory = identityDirectory,
             Rate = payload.Rate ?? 250,
             Label = string.IsNullOrWhiteSpace(payload.Label) ? (payload.Mac ?? "iPhone") : payload.Label!,
         };
