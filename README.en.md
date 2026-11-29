@@ -208,6 +208,18 @@ to the result of the specific workflow run for details.
 | The console is unreachable from the LAN            | Whether the firewall allows port 8737, and whether both devices are on the same subnet                  |
 | Actions succeeds but no DMG appears in Releases    | Check whether this was a regular branch build; verify the Release event, publishing job, and asset list |
 
+### The accuracy circle grows to kilometres, or the dot stops following
+
+iOS fuses the accessory fix with its own Wi-Fi/cellular location. Once the fused result is pulled towards the network fix, the accuracy circle becomes kilometres wide and the dot stops following the injected coordinate. Rebuilding the location session once clears it:
+
+1. Turn **Wi-Fi** off.
+2. Turn **Location Services** off (Settings → Privacy & Security → Location Services).
+3. Turn **Location Services** back on.
+4. Wait a few seconds until the position follows the injected coordinate again.
+5. Turn **Wi-Fi** back on.
+
+Wi-Fi can normally stay on afterwards. The tool also reduces the triggers: the path clock freezes while no app is subscribed, a target jump beyond 500 m starts a 2.5 s cold stream instead of an impossible displacement, and a dropped link is reconnected automatically.
+
 ## License and acknowledgements
 
 This project is licensed under [GPL-3.0](LICENSE). Its implementation is
