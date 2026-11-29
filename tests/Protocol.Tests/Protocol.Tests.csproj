@@ -16,8 +16,11 @@
     <Compile Include="..\..\Protocol\RoutePath.cs" Link="Protocol\RoutePath.cs" />
     <Compile Include="..\..\Protocol\LocationTarget.cs" Link="Protocol\LocationTarget.cs" />
     <Compile Include="..\..\Protocol\TrackMotion.cs" Link="Protocol\TrackMotion.cs" />
+    <Compile Include="..\..\Engine\ReconnectPolicy.cs" Link="Engine\ReconnectPolicy.cs" />
   </ItemGroup>
 
 </Project>
+
+
 
 
