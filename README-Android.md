@@ -6,8 +6,7 @@
 连接 iPhone、MFi 认证、单点 / 路径模式、GPX 导入、收藏、随机化、多设备、TCP 传输、控制台日志等桌面版的全部功能都在手机上完成，不需要电脑。
 
 > [!IMPORTANT]
-> 需要**合法取得**的 MFi 配件身份（`identity.pk8` + `certificate.p7b`），公开版只能在 App 内自行导入。
-> 本仓库的源码与 CI **不会**打包任何身份材料：APK 里没有私钥，也没有证书。
+> 需要**合法取得**的 MFi 配件身份（`identity.pk8` + `certificate.p7b`）。普通版需自行导入；内置身份版由发布者在构建时注入，无需另行导入；
 > 不保证 iOS 一定采用配件定位；iOS 26 及以上需要按说明[刷新定位缓存](README.md#在设备上切换定位源)。
 
 ## 下载与要求
@@ -133,9 +132,9 @@ bash ../scripts/smoke-android.sh app/build/outputs/apk/release/app-release.apk  
 
 控制台页面直接取自仓库根目录的 `Web/index.html`，修改网页会同时作用于桌面版和安卓版。
 
-### 签名与 CI
+### APK 签名
 
-工作流 [`.github/workflows/android.yml`](.github/workflows/android.yml) 会：用临时生成的材料验证 MFi 打包脚本、用 C# 源码重新生成对照数据并运行核心与 App 身份加载单元测试、与 C# 链路层做互通测试、构建并 lint 发布版 APK、在模拟器上安装启动并测试控制台与 JSON API。推送 `v*` 标签时，[统一发布工作流](.github/workflows/release.yml) 调用此流程，并等待 Windows、macOS 和 Android 全部通过后统一创建和发布 Release；单平台手动发布与重跑仍可向已有 Release 附加 APK。脚本测试与 App 单元测试在 PR 中也会执行，无需真实密钥。标签格式和重跑方法见[自动发布说明](README.md#推标签自动发布)。
+发布版应使用固定的签名密钥，以便后续覆盖升级。可用以下命令生成密钥库，并妥善离线备份；**不要把密钥库提交到仓库**：
 
 所有 Android CI 入口的 `versionCode` 统一按本次 GitHub run 的 `created_at` 计算：距 `2020-01-01 00:00:00 UTC` 的秒数加 `1,000,000`，并检查 `1..2,100,000,000` 的范围。切换工作流不会从小编号重新开始；重跑同一 run 编号保持不变，同秒创建的运行可以同号。`versionName` 为去掉 `v` 的标签，分支测试构建使用开发版名称。本地 Gradle 默认编号仍为 `1`，若需覆盖 CI 安装包，请通过 `-PappVersionCode` 明确指定不小于已安装版本的编号。
 
