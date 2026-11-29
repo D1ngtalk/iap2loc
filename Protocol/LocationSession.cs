@@ -25,6 +25,7 @@ internal sealed class LocationSession : IDisposable
     private double _lastFixLongitude;
     private bool _hasLastFix;
     private long _lastFixTicks;
+    private long _coolingUntil;
     private int _intervalMs;
     private int _pushed;
     private bool _disposed;
@@ -218,7 +219,39 @@ internal sealed class LocationSession : IDisposable
             lock (_pushGate)
             {
                 var now = DateTime.UtcNow;
+
+                // After a teleport the stream stays silent for a moment: iOS fuses the far-away fix
+                // into its previous track and reports a kilometre-wide accuracy until locationd is
+                // restarted, so the new target is announced as a fresh fix instead.
+                if (_coolingUntil > 0)
+                {
+                    if (Environment.TickCount64 < _coolingUntil)
+                    {
+                        return;
+                    }
+
+                    _coolingUntil = 0;
+                }
+
                 var fix = _target.Next();
+
+                if (_hasLastFix)
+                {
+                    var displacement = Geo.Distance(
+                        new GeoPoint(_lastFixLatitude, _lastFixLongitude),
+                        new GeoPoint(fix.Latitude, fix.Longitude));
+
+                    if (TrackMotion.NeedsColdStart(displacement))
+                    {
+                        _hasLastFix = false;
+                        _coolingUntil = Environment.TickCount64 + TrackMotion.ColdStartPauseMs;
+                        Log.Warn($"位置跳变 {displacement / 1000:F1} km：冷启动定位流，暂停 " +
+                                 $"{TrackMotion.ColdStartPauseMs / 1000.0:F1} s 后以新位置重新开始。" +
+                                 "若手机仍显示 km 级精度，切换一次“定位服务”开关即可重建会话");
+                        return;
+                    }
+                }
+
                 var (speed, bearing) = MotionFor(fix);
                 var subscription = _subscription;
 

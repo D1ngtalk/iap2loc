@@ -63,6 +63,12 @@ Check("jump speed has a 1.5 m/s floor",
     $"{TrackMotion.JumpSpeed(1, 60):F1} m/s");
 Check("a zero gap does not divide by zero", double.IsFinite(TrackMotion.JumpSpeed(10, 0)));
 
+// ---- cold start after a teleport -------------------------------------------------------------
+Check("a 400 m hop is still streamed as a normal fix", !TrackMotion.NeedsColdStart(400));
+Check("a 600 m teleport cools the stream first", TrackMotion.NeedsColdStart(600));
+Check("a 1200 km teleport cools the stream first", TrackMotion.NeedsColdStart(1_200_000));
+Check("a NaN displacement does not trigger a cold start", !TrackMotion.NeedsColdStart(double.NaN));
+
 Console.WriteLine();
 Console.WriteLine(failures == 0 ? "all protocol checks passed" : $"{failures} check(s) failed");
 return failures == 0 ? 0 : 1;
