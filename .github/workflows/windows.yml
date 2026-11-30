@@ -82,6 +82,9 @@ jobs:
       - name: Compile
         run: dotnet build Iap2Loc.csproj --configuration Release --nologo
 
+      - name: Run protocol tests
+        run: dotnet run --project tests/Protocol.Tests/Protocol.Tests.csproj --configuration Release --nologo
+
       - name: Publish self-contained single file
         shell: pwsh
         run: |
