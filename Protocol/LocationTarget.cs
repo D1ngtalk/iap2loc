@@ -203,12 +203,20 @@ internal sealed class LocationTarget
     {
         lock (_gate)
         {
+            // On a path the interesting coordinate is where the walk is now, not the point the path
+            // was anchored to; reporting the anchor made the console look frozen while the stream
+            // was moving.
+            var walking = _route is { IsUsable: true };
+            GeoPoint? current = walking ? CurrentSample().Point : null;
+
             return new TargetState(
                 _mode,
                 _latitude, _longitude, _altitudeMeters, _accuracyMeters, _speedMetersPerSecond, _bearingDegrees,
                 _jitterMeters, _jitterAccuracy, _accuracyMinMeters, _accuracyMaxMeters,
                 _jitterAltitude, _altitudeMinMeters, _altitudeMaxMeters,
-                _resolvedLatitude, _resolvedLongitude, _resolvedAccuracyMeters, _resolvedAltitudeMeters,
+                current?.Latitude ?? _resolvedLatitude,
+                current?.Longitude ?? _resolvedLongitude,
+                _resolvedAccuracyMeters, _resolvedAltitudeMeters,
                 _route?.Count ?? 0, _route?.LengthMeters ?? 0,
                 _route is null ? 0 : CurrentSample().DistanceMeters,
                 _pathSpeedMps, _pathLoop,

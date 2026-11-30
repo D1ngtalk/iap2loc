@@ -380,15 +380,26 @@ function applyPicked(lat, lon) {
 function clampLat(lat) { return Math.max(-90, Math.min(90, lat)); }
 function wrapLon(lon) { return ((lon + 180) % 360 + 360) % 360 - 180; }
 
+function activePosition() {
+  // On a path the marker has to follow the walk, not the point the path was anchored to; otherwise
+  // the console looks frozen while the accessory is streaming.
+  const t = S.target;
+  if (t.mode === 'path' && Number.isFinite(t.resolvedLatitude) && Number.isFinite(t.resolvedLongitude)) {
+    return { lat: t.resolvedLatitude, lon: t.resolvedLongitude };
+  }
+  return { lat: t.lat, lon: t.lon };
+}
+
 function renderTarget(updateInputs) {
-  const [gLat, gLon] = wgs2gcj(S.target.lat, S.target.lon);
-  el('chipWgs').textContent = 'WGS ' + S.target.lat.toFixed(6) + ', ' + S.target.lon.toFixed(6);
+  const here = activePosition();
+  const [gLat, gLon] = wgs2gcj(here.lat, here.lon);
+  el('chipWgs').textContent = 'WGS ' + here.lat.toFixed(6) + ', ' + here.lon.toFixed(6);
   el('chipGcj').textContent = 'GCJ ' + gLat.toFixed(6) + ', ' + gLon.toFixed(6);
   if (updateInputs) {
     el('lat').value = S.target.lat.toFixed(6);
     el('lon').value = S.target.lon.toFixed(6);
   }
-  if (map && marker) marker.setLatLng(S.datum === 'gcj' ? [gLat, gLon] : [S.target.lat, S.target.lon]);
+  if (map && marker) marker.setLatLng(S.datum === 'gcj' ? [gLat, gLon] : [here.lat, here.lon]);
 }
 
 function setDatum(next) {
@@ -842,6 +853,8 @@ function updateResolved(target) {
   const parts = [];
   if (target.mode !== 'path') {
     parts.push(target.resolvedLatitude.toFixed(6) + ', ' + target.resolvedLongitude.toFixed(6));
+  } else {
+    parts.push('当前位置 ' + target.resolvedLatitude.toFixed(6) + ', ' + target.resolvedLongitude.toFixed(6));
   }
   if (target.resolvedAltitude != null) parts.push(target.resolvedAltitude.toFixed(1) + ' m 高');
   if (target.resolvedAccuracy != null) parts.push(target.resolvedAccuracy.toFixed(1) + ' m 精度');

@@ -53,6 +53,34 @@ var afterResume = Travelled() - frozenAt;
 Check("ResumePath continues from the frozen point", afterResume > walked * 0.8 && afterResume < walked * 1.6,
     $"{afterResume:F2} m total after resuming");
 
+// The console draws its marker from the snapshot, so the snapshot has to report where the walk is
+// now. Reporting the point the path was anchored to made a live stream look frozen.
+var alongPath = new LocationTarget(0, 0);
+alongPath.Apply(new TargetUpdate
+{
+    Mode = TargetMode.Path,
+    PathSpeedMps = 200,
+    Route = new List<RouteVertex>
+    {
+        new(new GeoPoint(0, 0)),
+        new(new GeoPoint(0, 0.02)),
+    },
+});
+alongPath.ResumePath();
+var beforeMove = alongPath.Snapshot();
+Thread.Sleep(400);
+var afterMove = alongPath.Snapshot();
+var movedMeters = Geo.Distance(
+    new GeoPoint(beforeMove.ResolvedLatitude, beforeMove.ResolvedLongitude),
+    new GeoPoint(afterMove.ResolvedLatitude, afterMove.ResolvedLongitude));
+Check("the snapshot reports the walk, not the anchor point", movedMeters > 5,
+    $"{movedMeters:F1} m between two snapshots 0.4 s apart");
+Check("the anchor point itself is untouched by the walk",
+    Math.Abs(afterMove.Latitude) < 1e-9 && Math.Abs(afterMove.Longitude) < 1e-9);
+Check("the resolved point sits on the path, away from the anchor",
+    afterMove.ResolvedLongitude > 1e-4 && Math.Abs(afterMove.ResolvedLatitude) < 1e-6,
+    $"{afterMove.ResolvedLatitude:F6}, {afterMove.ResolvedLongitude:F6}");
+
 // ---- jump frames: speed comes from the measured gap -----------------------------------------
 Check("jump speed is distance over elapsed time", Math.Abs(TrackMotion.JumpSpeed(300, 10) - 30) < 1e-9);
 Check("jump speed is capped at 55 m/s",
