@@ -31,6 +31,7 @@ internal sealed class RunSession : IDisposable
 
     private Timer? _retryTimer;
     private int _reconnectDelayMs = ReconnectPolicy.InitialDelayMs;
+    private long _startedTicks;
     private bool _stopped;
     private bool _disposed;
 
@@ -141,6 +142,9 @@ internal sealed class RunSession : IDisposable
                     {
                         _error = reason;
                         _running = false;
+                        _reconnectDelayMs = ReconnectPolicy.AfterFailure(
+                            _reconnectDelayMs,
+                            Environment.TickCount64 - _startedTicks);
                     }
 
                     Log.Error($"[{Label}] 链路中断：{reason}");
@@ -148,8 +152,8 @@ internal sealed class RunSession : IDisposable
                 };
 
                 _link.Start();
+                _startedTicks = Environment.TickCount64;
                 _running = true;
-                _reconnectDelayMs = ReconnectPolicy.InitialDelayMs;
                 Log.Ok($"[{Label}] 已启动：{_transport.Describe}，配件身份 {identity.Serial}");
             }
             catch (Exception ex)

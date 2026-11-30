@@ -1,3 +1,4 @@
+using Iap2Loc.Engine;
 using Iap2Loc.Protocol;
 
 // Headless checks for the protocol layer. The repository has no test framework on purpose: CI only
@@ -68,6 +69,27 @@ Check("a 400 m hop is still streamed as a normal fix", !TrackMotion.NeedsColdSta
 Check("a 600 m teleport cools the stream first", TrackMotion.NeedsColdStart(600));
 Check("a 1200 km teleport cools the stream first", TrackMotion.NeedsColdStart(1_200_000));
 Check("a NaN displacement does not trigger a cold start", !TrackMotion.NeedsColdStart(double.NaN));
+
+// ---- reconnect backoff ------------------------------------------------------------------------
+Check("the first retry waits three seconds",
+    ReconnectPolicy.Next(ReconnectPolicy.InitialDelayMs) == 6000,
+    $"{ReconnectPolicy.Next(3000)} ms");
+Check("every further failure doubles the wait",
+    ReconnectPolicy.Next(6000) == 12_000 && ReconnectPolicy.Next(12_000) == 24_000);
+Check("the wait is capped at thirty seconds",
+    ReconnectPolicy.Next(30_000) == ReconnectPolicy.MaxDelayMs &&
+    ReconnectPolicy.Next(600_000) == ReconnectPolicy.MaxDelayMs);
+Check("a nonsense delay still yields the initial wait",
+    ReconnectPolicy.Next(0) == ReconnectPolicy.InitialDelayMs);
+
+Check("a session that lived resets the backoff",
+    ReconnectPolicy.AfterFailure(24_000, ReconnectPolicy.StableSessionMs) == ReconnectPolicy.InitialDelayMs);
+Check("a session that died immediately keeps backing off",
+    ReconnectPolicy.AfterFailure(3000, 500) == 6000, $"{ReconnectPolicy.AfterFailure(3000, 500)} ms");
+Check("a session one millisecond short of stable still backs off",
+    ReconnectPolicy.AfterFailure(12_000, ReconnectPolicy.StableSessionMs - 1) == 24_000);
+Check("a hung-up connection does not pin the retry at three seconds",
+    ReconnectPolicy.AfterFailure(ReconnectPolicy.AfterFailure(3000, 10), 10) == 12_000);
 
 Console.WriteLine();
 Console.WriteLine(failures == 0 ? "all protocol checks passed" : $"{failures} check(s) failed");
