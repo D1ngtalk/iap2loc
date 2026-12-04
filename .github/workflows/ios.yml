@@ -313,7 +313,7 @@ jobs:
             build -quiet
           mkdir -p out/Payload
           cp -R build-device/Build/Products/Release-iphoneos/iap2loc.app out/Payload/
-          (cd out && zip -qry iap2loc-ios-unsigned.ipa Payload)
+          (cd out && zip -qry iap2loc-ios.ipa Payload)
           echo "version=$APP_DISPLAY_VERSION" >> "$GITHUB_ENV"
 
       # The public IPA only works with an identity the user imports, so it must never carry MFi
@@ -326,7 +326,7 @@ jobs:
         working-directory: ios/out
         run: |
           set -euo pipefail
-          entries="$(unzip -Z1 iap2loc-ios-unsigned.ipa)"
+          entries="$(unzip -Z1 iap2loc-ios.ipa)"
           grep -qx 'Payload/iap2loc.app/iap2loc' <<< "$entries"
           if grep -Eq '(^|/)(identity\.pk8|certificate\.p7b|iap2loc\.identity\.enc|identity\.enc|identity\.bin)$|(^|/)offline-mfi/' <<< "$entries"; then
             echo 'the public IPA must not contain MFi material' >&2
@@ -347,17 +347,17 @@ jobs:
           test "$(plutil -extract CFBundleShortVersionString raw -o - "$extension/Info.plist")" = "$APP_VERSION"
           test "$(plutil -extract CFBundleVersion raw -o - "$extension/Info.plist")" = "$APP_BUILD"
           lipo -info Payload/iap2loc.app/iap2loc | tee /dev/stderr | grep -q 'arm64'
-          size="$(du -h iap2loc-ios-unsigned.ipa | cut -f1)"
+          size="$(du -h iap2loc-ios.ipa | cut -f1)"
           echo "IPA size $size"
-          sha256sum iap2loc-ios-unsigned.ipa > SHA256SUMS
+          sha256sum iap2loc-ios.ipa > SHA256SUMS
           cat SHA256SUMS
 
       - name: Upload the IPA
         uses: actions/upload-artifact@v4
         with:
-          name: iap2loc-ios-unsigned
+          name: iap2loc-ios
           path: |
-            ios/out/iap2loc-ios-unsigned.ipa
+            ios/out/iap2loc-ios.ipa
             ios/out/SHA256SUMS
           if-no-files-found: error
           retention-days: 30

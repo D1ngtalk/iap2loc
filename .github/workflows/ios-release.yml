@@ -42,7 +42,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: iap2loc-ios-unsigned
+          name: iap2loc-ios
           path: package
       - name: Verify and upload the IPA
         working-directory: package
@@ -53,4 +53,4 @@ jobs:
           set -euo pipefail
           sha256sum -c SHA256SUMS
           gh release view "$RELEASE_TAG" --repo D1ngtalk/iap2loc >/dev/null
-          gh release upload "$RELEASE_TAG" iap2loc-ios-unsigned.ipa --repo D1ngtalk/iap2loc --clobber
+          gh release upload "$RELEASE_TAG" iap2loc-ios.ipa --repo D1ngtalk/iap2loc --clobber

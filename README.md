@@ -133,15 +133,18 @@ git tag v0.3.0
 git push origin v0.3.0
 ```
 
-上面的版本号仅为示例，发布时使用尚未发布的新版本号。[统一发布工作流](.github/workflows/release.yml) 会并行调用 Windows、macOS 两种架构和 Android 构建；所有测试、lint、冒烟检查通过，并确认 Android 使用正式签名后，才创建草稿 Release。上传并确认七个附件齐全后，草稿自动转为公开版本，更新说明由 GitHub 自动生成。同一标签的发布会串行执行，不被普通分支 CI 取消。
+上面的版本号仅为示例，发布时使用尚未发布的新版本号。[统一发布工作流](.github/workflows/release.yml) 会并行调用 Windows、macOS 两种架构、Android 和 iOS 构建；所有配置的验证通过，并确认 Android 使用正式签名后，才创建草稿 Release。上传并确认五个安装包齐全后，草稿自动转为公开版本，更新说明由 GitHub 自动生成。iOS 默认仅做冒烟验证，显式开启 `debug` 才运行完整单元与 UI 测试。同一标签的发布会串行执行，不被普通分支 CI 取消。
 
 标签遵循带 `v` 前缀的 SemVer，例如 `v0.3.0` 为正式版，`v0.3.0-rc.1`、`v0.3.0-beta.1`、`v0.2.1-android` 为预发布；也支持 `+build.1` 构建元数据。格式错误会在平台构建前失败。
 
-| 平台 | 安装包 | 校验文件 |
-| --- | --- | --- |
-| Windows | `iap2loc-windows-x64.exe` | `iap2loc-windows-x64.exe.sha256` |
-| macOS | `iap2loc-macos-arm64.dmg`、`iap2loc-macos-x64.dmg` | `iap2loc-macos.sha256` |
-| Android | `iap2loc-android.apk` | `iap2loc-android.apk.sha256` |
+| 平台 | 安装包 |
+| --- | --- |
+| Windows | `iap2loc-windows-x64.exe` |
+| macOS | `iap2loc-macos-arm64.dmg`、`iap2loc-macos-x64.dmg` |
+| Android | `iap2loc-android.apk` |
+| iOS | `iap2loc-ios.ipa`（未签名，需要重签名安装） |
+
+Release 直接提供上述文件，不额外压缩 IPA 或附带独立 SHA256 文件。构建与上传前仍校验文件完整性，内部校验清单保留在 Actions artifact。
 
 Android 发布需配置[四项 APK 签名 Secrets](README-Android.md#签名与-ci)；APK 不含身份材料，用户在 App 内自行导入。发布使用仓库自带的 `GITHUB_TOKEN`，无需额外 PAT。配置自检和模拟发布测试在相关 PR 中运行，不使用真实身份或创建真实 Release。
 

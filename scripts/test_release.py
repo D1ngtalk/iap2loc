@@ -181,10 +181,10 @@ class PublisherTest(unittest.TestCase):
         github = FakeGitHub()
         self.publish(github)
         names = {asset["name"] for asset in github.release["assets"]}
-        self.assertIn("iap2loc-ios-unsigned.ipa", names)
+        self.assertIn("iap2loc-ios.ipa", names)
         self.assertEqual(5, len(names))
         self.assertFalse(any(name.endswith(".sha256") or name == "SHA256SUMS" for name in names))
-        (self.artifacts / "iap2loc-ios-unsigned" / "iap2loc-ios-unsigned.ipa").unlink()
+        (self.artifacts / "iap2loc-ios" / "iap2loc-ios.ipa").unlink()
         blocked = FakeGitHub()
         with self.assertRaises(ValueError):
             self.publish(blocked)

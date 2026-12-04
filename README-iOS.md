@@ -45,7 +45,7 @@ open ios/iap2loc.xcodeproj
 4. 分别在 iOS 26 大屏 iPhone 和旧系统 iPhone SE 上跑 UI 测试，导出控制台默认 / 展开 / 搜索 / 选点 / 路径、日志、设置、大字体、横屏与参数表单截图，作为 `iap2loc-ios-ui-screenshots` Artifact；
 5. `xcodebuild -sdk iphoneos` 构建 **未签名** IPA，并校验包内不含任何 MFi 材料。
 
-产物是 `iap2loc-ios-unsigned` Artifact 里的 `iap2loc-ios-unsigned.ipa` 与 `SHA256SUMS`。它的签名是空的，需要用 AltStore、Sideloadly 或 TrollStore 之类的方式自签安装；这也是「没有 macOS 和 Xcode 也能拿到可安装包」的路径。
+产物是 `iap2loc-ios` Artifact 里的 `iap2loc-ios.ipa` 与 `SHA256SUMS`。它的签名是空的，需要用 AltStore、Sideloadly 或 TrollStore 之类的方式自签安装；这也是「没有 macOS 和 Xcode 也能拿到可安装包」的路径。
 
 本地复现 CI 的关键步骤：
 
@@ -226,4 +226,4 @@ Actions 摘要与 `ui-test-plan.json` 会列出比较基点、选择原因和具
 - 默认仅运行 `SmokeTests` 和 `LaunchSmokeTests`：验证模块、默认端点配置、应用启动及三个主入口，不运行完整单元测试和功能 UI 测试。手动设置 `debug=true` 才执行完整单元测试及两种尺寸的 UI 回归；debug 控制验证范围，分发 IPA 仍为 Release 构建。
 - `v1.2.3` 自动生成系统版本 `1.2.3`；`v1.2.3-rc.1` 的系统版本同为 `1.2.3`，应用内显示完整 `1.2.3-rc.1`。无 tag 时显示 `0.0.0-dev+提交号`。
 - 构建号按源码提交 UTC 时间生成 `自 2020 年起的天数加一.小时.分钟`，公开版和 bundled 版相同，重跑保持稳定；主应用与 Live Activity 扩展版本一致。
-- 公开 Release 仅上传 `iap2loc-ios-unsigned.ipa`，不另附 SHA256 文件；校验文件保留在 Actions 内部。IPA 未签名，安装前需要重签名。
+- 公开 Release 仅上传 `iap2loc-ios.ipa`，不另附 SHA256 文件；校验文件保留在 Actions 内部。IPA 未签名，安装前需要重签名。
