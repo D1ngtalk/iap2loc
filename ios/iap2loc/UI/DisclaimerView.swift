@@ -1,5 +1,6 @@
 import SwiftUI
 import CryptoKit
+import UIKit
 
 /// The supplied document is bundled verbatim and remains readable without a network connection.
 enum DisclaimerDocument {
@@ -22,19 +23,14 @@ struct DisclaimerView: View {
 
     var body: some View {
         NavigationStack {
-            GeometryReader { viewport in
               ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 16) {
                     if let paragraphs {
                         ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, paragraph in
                             block(paragraph)
                         }
                         Text("已阅读至末尾").font(.footnote).foregroundStyle(AppTheme.secondary)
                             .accessibilityIdentifier("disclaimer.end")
-                            .background(GeometryReader { geometry in
-                                Color.clear.preference(key: DisclaimerEndPosition.self,
-                                    value: geometry.frame(in: .named("disclaimer.viewport")).maxY)
-                            })
                     } else {
                         Text("无法读取免责声明，请重新安装完整的应用。").foregroundStyle(AppTheme.error)
                     }
@@ -42,16 +38,9 @@ struct DisclaimerView: View {
                 .frame(maxWidth: 720, alignment: .leading).padding(20)
                 .frame(maxWidth: .infinity)
                 .textSelection(.enabled)
+                .background(DisclaimerScrollObserver { recordReading() })
               }
               .accessibilityIdentifier("disclaimer.scroll")
-              .coordinateSpace(name: "disclaimer.viewport")
-              .onPreferenceChange(DisclaimerEndPosition.self) { bottom in
-                  if !recordedRead, bottom > 0, bottom <= viewport.size.height - 12 {
-                      recordedRead = true
-                      onReadComplete()
-                  }
-              }
-            }
             .background(AppTheme.background)
             .navigationTitle("免责声明").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -62,6 +51,12 @@ struct DisclaimerView: View {
             }
         }
         .tint(AppTheme.accent)
+    }
+
+    private func recordReading() {
+        guard paragraphs != nil, !recordedRead else { return }
+        recordedRead = true
+        onReadComplete()
     }
 
     @ViewBuilder private func block(_ paragraph: String) -> some View {
@@ -96,7 +91,73 @@ struct DisclaimerView: View {
     }
 }
 
-private struct DisclaimerEndPosition: PreferenceKey {
-    static let defaultValue: CGFloat = .greatestFiniteMagnitude
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+enum DisclaimerReadingProgress {
+    static func reachedEnd(contentHeight: CGFloat, offsetY: CGFloat,
+                           viewportHeight: CGFloat, bottomInset: CGFloat) -> Bool {
+        guard contentHeight.isFinite, offsetY.isFinite, viewportHeight.isFinite,
+              bottomInset.isFinite, contentHeight > 0, viewportHeight > 0 else { return false }
+        // The entire end marker must be visible; the 20 pt of trailing padding needn't be read.
+        return offsetY + viewportHeight - bottomInset >= contentHeight - 20 - 2
+    }
+}
+
+/// Read the real scroll geometry, including safe-area insets, after layout has settled.
+/// Eager paragraph layout prevents a lazy stack's estimated height from marking an early end.
+private struct DisclaimerScrollObserver: UIViewRepresentable {
+    var onReadComplete: () -> Void
+    func makeUIView(context: Context) -> ObserverView { ObserverView(frame: .zero) }
+    func updateUIView(_ view: ObserverView, context: Context) {
+        view.onReadComplete = onReadComplete
+        view.scheduleCheck()
+    }
+
+    final class ObserverView: UIView {
+        var onReadComplete: (() -> Void)?
+        private weak var scroll: UIScrollView?
+        private var observations: [NSKeyValueObservation] = []
+        private var checkPending = false
+        private var reported = false
+        override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil { observations.removeAll(); scroll = nil }
+            else { attach() }
+        }
+        override func layoutSubviews() { super.layoutSubviews(); attach(); scheduleCheck() }
+        private func attach() {
+            guard window != nil else { return }
+            var ancestor = superview
+            while let view = ancestor {
+                if let candidate = view as? UIScrollView {
+                    guard scroll !== candidate else { return }
+                    observations.removeAll()
+                    scroll = candidate
+                    observations = [
+                        candidate.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in self?.scheduleCheck() },
+                        candidate.observe(\.contentSize, options: [.new]) { [weak self] _, _ in self?.scheduleCheck() },
+                        candidate.observe(\.bounds, options: [.new]) { [weak self] _, _ in self?.scheduleCheck() }
+                    ]
+                    scheduleCheck()
+                    return
+                }
+                ancestor = view.superview
+            }
+        }
+        func scheduleCheck() {
+            guard !reported, !checkPending else { return }
+            checkPending = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.checkPending = false
+                guard let scroll = self.scroll, scroll.window != nil, self.bounds.height > 0,
+                      scroll.contentSize.height >= self.bounds.height - 2,
+                      DisclaimerReadingProgress.reachedEnd(contentHeight: scroll.contentSize.height,
+                          offsetY: scroll.contentOffset.y, viewportHeight: scroll.bounds.height,
+                          bottomInset: scroll.adjustedContentInset.bottom) else { return }
+                self.reported = true
+                self.onReadComplete?()
+            }
+        }
+    }
 }

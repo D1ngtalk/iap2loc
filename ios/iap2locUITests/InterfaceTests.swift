@@ -240,7 +240,7 @@ final class InterfaceTests: XCTestCase {
         let end = app.staticTexts["disclaimer.end"]
         let scroll = app.scrollViews["disclaimer.scroll"]
         for _ in 0..<24 {
-            if end.exists && end.isHittable { scroll.swipeUp(velocity: .slow); break }
+            if end.exists && end.isHittable && end.frame.maxY <= scroll.frame.maxY + 1 { break }
             scroll.swipeUp(velocity: .fast)
         }
         XCTAssertTrue(end.isHittable, "the full disclaimer must be scrolled to its end")
@@ -291,11 +291,32 @@ final class InterfaceTests: XCTestCase {
         alert.buttons["好"].tap()
         XCTAssertFalse(app.buttons["onboarding.next"].isEnabled)
         readOnboardingDisclaimer()
-        enableOnboardingConsent()
+        XCTAssertEqual(app.buttons["onboarding.disclaimer"].value as? String, "已阅读")
+        app.switches["onboarding.consent"].tap()
+        let enabledAfterReading = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"),
+                                                           object: app.buttons["onboarding.next"])
+        XCTAssertEqual(XCTWaiter.wait(for: [enabledAfterReading], timeout: 5), .completed,
+                       "a rejected unread tap must not desynchronize the switch after reading")
+        app.switches["onboarding.consent"].tap()
+        XCTAssertFalse(app.buttons["onboarding.next"].isEnabled)
+        // Reading alone must allow closing, even before consent. Reopening retains that read.
+        app.buttons["onboarding.close"].tap()
+        XCTAssertTrue(app.buttons["console.status"].waitForExistence(timeout: 5))
+        app.tabBars.buttons["设置"].tap()
+        let entry = app.buttons["settings.onboarding"]
+        reveal(entry)
+        entry.tap()
+        XCTAssertTrue(app.buttons["onboarding.consent"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["onboarding.disclaimer"].value as? String, "已阅读")
+        // A normal tap must work after a blocked attempt; dragging must not be necessary.
+        app.switches["onboarding.consent"].tap()
+        let nextEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"),
+                                                  object: app.buttons["onboarding.next"])
+        XCTAssertEqual(XCTWaiter.wait(for: [nextEnabled], timeout: 5), .completed)
         XCTAssertTrue(app.buttons["onboarding.next"].isEnabled)
         capture("53-disclaimer-reading-required")
         app.buttons["onboarding.close"].tap()
-        XCTAssertTrue(app.buttons["console.status"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["settings.onboarding"].waitForExistence(timeout: 5))
     }
 
     func testOnboardingLight() { checkOnboarding(appearance: "light", prefix: "31") }

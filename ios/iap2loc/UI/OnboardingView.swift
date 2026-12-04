@@ -58,8 +58,11 @@ struct OnboardingView: View {
         .tint(AppTheme.accent)
         .interactiveDismissDisabled(!hasReadDisclaimer)
         .alert("请完整阅读免责声明", isPresented: $showReadWarning) { Button("好", role: .cancel) {} }
-        .onAppear { hasReadDisclaimer = model.settings.disclaimerReadDigest == DisclaimerDocument.revision }
-        .sheet(isPresented: $showDisclaimer) {
+        .onAppear {
+            syncDisclaimerRead()
+            accepted = hasReadDisclaimer && model.settings.disclaimerAccepted
+        }
+        .sheet(isPresented: $showDisclaimer, onDismiss: syncDisclaimerRead) {
             DisclaimerView {
                 hasReadDisclaimer = true
                 model.settings.disclaimerReadDigest = DisclaimerDocument.revision
@@ -75,9 +78,6 @@ struct OnboardingView: View {
             bullet("单点定位", detail: "点选地图、搜索地点，也可以收藏常用位置。", symbol: "mappin.and.ellipse")
             bullet("路径回放", detail: "绘制或导入路径，按设定速度移动。", symbol: "point.topleft.down.curvedto.point.bottomright.up")
             bullet("随时调整", detail: "在控制台调整海拔、精度和随机偏移。", symbol: "slider.horizontal.3")
-            Button("免责声明") { showDisclaimer = true }
-                .font(.footnote).accessibilityIdentifier("onboarding.disclaimer")
-                .accessibilityValue(hasReadDisclaimer ? "已阅读" : "未读完")
         }
     }
 
@@ -161,13 +161,28 @@ struct OnboardingView: View {
     private var footer: some View {
         VStack(spacing: 12) {
             if page == 0 {
-                Toggle("我已阅读并知悉免责声明", isOn: Binding(get: { accepted }, set: { value in
-                    guard hasReadDisclaimer else { showReadWarning = true; return }
-                    accepted = value
-                    model.settings.disclaimerAccepted = value
-                }))
+                HStack(spacing: 8) {
+                    HStack(spacing: 0) {
+                        Text("我已阅读并知悉")
+                        Button("免责声明") { showDisclaimer = true }
+                            .buttonStyle(.plain).foregroundStyle(AppTheme.accent)
+                            .padding(.vertical, 12)
+                            .accessibilityIdentifier("onboarding.disclaimer")
+                            .accessibilityValue(hasReadDisclaimer ? "已阅读" : "未读完")
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Toggle("我已阅读并知悉免责声明", isOn: $accepted)
+                        .labelsHidden().fixedSize()
+                        .accessibilityIdentifier("onboarding.consent")
+                        .onChange(of: accepted) { value in
+                            if value && !hasReadDisclaimer {
+                                accepted = false
+                                showReadWarning = true
+                            } else { model.settings.disclaimerAccepted = value }
+                        }
+                }
                 .font(.footnote)
-                .accessibilityIdentifier("onboarding.consent")
             }
         HStack(spacing: 12) {
             if page > 0 {
@@ -175,25 +190,29 @@ struct OnboardingView: View {
                     .buttonStyle(.bordered).accessibilityIdentifier("onboarding.back")
             }
             Button {
+                guard hasReadDisclaimer else { showReadWarning = true; return }
+                guard accepted else { page = 0; model.showToast("请勾选已阅读免责声明"); return }
                 if page == total - 1 {
-                    guard hasReadDisclaimer else { showReadWarning = true; return }
-                    guard accepted else { page = 0; model.showToast("请勾选已阅读免责声明"); return }
                     onFinish()
                     if model.reporter.status == .notDetermined { model.reporter.requestPermission() }
                 } else { withAnimation { page += 1 } }
             } label: {
                 Text(page == total - 1 ? "开始使用" : "下一步")
-                    .foregroundStyle(page == 0 && !accepted ? AppTheme.secondary : AppTheme.onAccent)
+                    .foregroundStyle(page == 0 && (!hasReadDisclaimer || !accepted) ? AppTheme.secondary : AppTheme.onAccent)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(page == 0 && !accepted)
+            .disabled(page == 0 && (!hasReadDisclaimer || !accepted))
             .accessibilityIdentifier("onboarding.next")
         }
         .controlSize(.large).buttonBorderShape(.automatic)
         }
         .padding(16).background(AppTheme.background)
         .onChange(of: page) { value in if value > 0 && !accepted { page = 0 } }
+    }
+
+    private func syncDisclaimerRead() {
+        hasReadDisclaimer = model.settings.disclaimerReadDigest == DisclaimerDocument.revision
     }
 
     private func pageScaffold<Content: View>(title: String, subtitle: String,

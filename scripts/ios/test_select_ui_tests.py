@@ -42,7 +42,8 @@ class SelectionTests(unittest.TestCase):
         patch = '+          - "Resources"\n+      - path: iap2loc/Resources\n+        buildPhase: resources\n'
         plan = selection.select(["ios/project.yml", "ios/iap2loc/Resources/disclaimer.md"], SOURCE,
                                 project_patch=patch)
-        self.assertEqual(set(plan["selected_tests"]), selection.DISCLAIMER)
+        self.assertEqual(set(plan["selected_tests"]), selection.DISCLAIMER | selection.GUIDE |
+                         {"testFirstOnboardingCompletionAllowsImmediateMapPicking"})
         changed_build = patch + '+        SWIFT_VERSION: "6"\n'
         broad = selection.select(["ios/project.yml"], SOURCE, project_patch=changed_build)
         self.assertTrue(broad["run_all_ui"])
