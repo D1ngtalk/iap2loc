@@ -219,6 +219,29 @@ to the result of the specific workflow run for details.
 | The console is unreachable from the LAN            | Whether the firewall allows port 8737, and whether both devices are on the same subnet                  |
 | Actions succeeds but no DMG appears in Releases    | Check whether this was a regular branch build; verify the Release event, publishing job, and asset list |
 
+### The accuracy circle grows to kilometres, or the dot stops following
+
+iOS fuses the accessory fix with its own Wi-Fi/cellular location. Once the fused result is pulled towards the network fix, the accuracy circle becomes kilometres wide and the dot stops following the injected coordinate. Rebuilding the location session once clears it:
+
+1. Turn **Wi-Fi** off.
+2. Turn **Location Services** off (Settings → Privacy & Security → Location Services).
+3. Turn **Location Services** back on.
+4. Wait a few seconds until the position follows the injected coordinate again.
+5. Turn **Wi-Fi** back on.
+
+Wi-Fi can normally stay on afterwards. The tool also reduces the triggers: the path clock freezes while no app is subscribed, a target jump beyond 500 m starts a 2.5 s cold stream instead of an impossible displacement, and a dropped link is reconnected automatically.
+
+### The locked screen falls back to the real location
+
+An accessory fix only exists while an app subscribes; iOS controls that subscription with `0xFFFA` / `0xFFFC`. When the screen locks and nothing keeps requesting location, iOS falls back to its own Wi-Fi/cellular fix, so the injected coordinate is lost and unlocking shows "the dot jumps a long way and the circle grows".
+
+To keep the injected position while the screen is locked, something has to keep consuming location in the background:
+
+- start a turn-by-turn navigation session (Apple Maps or a third-party navigation app) and lock the phone;
+- or use a GPS logging app with "Always" location permission.
+
+As long as the subscription survives, `0xFFFC` never arrives, the position stays at the injected point while locked, and unlocking does not jump. The cost is battery.
+
 ## License and acknowledgements
 
 This project is licensed under [GPL-3.0](LICENSE). Its implementation is
