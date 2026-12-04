@@ -70,7 +70,7 @@ permissions:
 
 concurrency:
   group: iap2loc-ios-${{ github.event.release.tag_name || inputs.tag || inputs.source_ref || github.ref }}-${{ github.workflow }}
-  cancel-in-progress: ${{ !inputs.tag && github.event_name != 'release' }}
+  cancel-in-progress: ${{ inputs.tag == '' && github.event_name != 'release' }}
 
 env:
   DOTNET_NOLOGO: 'true'
