@@ -313,7 +313,7 @@ class GitHubClientTest(unittest.TestCase):
         with patch("release.subprocess.run") as process:
             self.github.upload("v0.3.0", [Path("/tmp/installer with spaces.apk")])
             args = process.call_args.args[0]
-        self.assertIn(str(Path("/tmp/installer with spaces.apk")), args)
+            self.assertIn(str(Path("/tmp/installer with spaces.apk")), args)
             self.assertNotIn(self.github.token, args)
             self.assertEqual(self.github.token, process.call_args.kwargs["env"]["GH_TOKEN"])
 
