@@ -1,0 +1,56 @@
+name: Attach iOS to a published release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag'
+        type: string
+        required: true
+      debug:
+        description: 'Run full iOS tests; default is smoke only'
+        type: boolean
+        default: false
+      artifacts_only:
+        description: 'Only verify and build; do not upload to Release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: iap2loc-ios-release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/ios.yml
+    with:
+      tag: ${{ github.event.release.tag_name || inputs.tag }}
+      debug: ${{ inputs.debug || false }}
+  publish:
+    name: Attach only the verified IPA
+    needs: build
+    if: ${{ !inputs.artifacts_only }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: iap2loc-ios-unsigned
+          path: package
+      - name: Verify and upload the IPA
+        working-directory: package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS
+          gh release view "$RELEASE_TAG" --repo D1ngtalk/iap2loc >/dev/null
+          gh release upload "$RELEASE_TAG" iap2loc-ios-unsigned.ipa --repo D1ngtalk/iap2loc --clobber

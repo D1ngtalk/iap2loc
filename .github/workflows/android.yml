@@ -296,8 +296,7 @@ jobs:
           test -f iap2loc-android.apk
           test -f SHA256SUMS
 
-          # Distinct asset name: the Windows and macOS workflows publish their own checksum files.
-          mv SHA256SUMS iap2loc-android.apk.sha256
+          sha256sum -c SHA256SUMS
 
           if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "release $RELEASE_TAG not found; publish the release first" >&2
@@ -305,7 +304,7 @@ jobs:
           fi
 
           gh release upload "$RELEASE_TAG" \
-            iap2loc-android.apk iap2loc-android.apk.sha256 \
+            iap2loc-android.apk \
             --repo "$GITHUB_REPOSITORY" \
             --clobber
 

@@ -28,10 +28,10 @@ BINARIES = {
     "iap2loc-macos-arm64": "iap2loc-macos-arm64.dmg",
     "iap2loc-macos-x64": "iap2loc-macos-x64.dmg",
     "iap2loc-android": "iap2loc-android.apk",
+    "iap2loc-ios-unsigned": "iap2loc-ios-unsigned.ipa",
 }
-RELEASE_FILES = frozenset(BINARIES.values()) | {
-    "iap2loc-windows-x64.exe.sha256", "iap2loc-macos.sha256", "iap2loc-android.apk.sha256",
-}
+# Manifests remain internal to Actions; Release uploads contain installers only.
+RELEASE_FILES = frozenset(BINARIES.values())
 
 
 def tag_metadata(tag):
@@ -144,7 +144,7 @@ class GitHub:
 
 
 def prepare_files(artifacts, destination):
-    """Verify every input before copying four binaries and three manifests into the payload."""
+    """Verify every installer and manifest before assembling the release payload."""
     verified = {}
     for artifact, filename in BINARIES.items():
         directory = artifacts / artifact
@@ -171,6 +171,7 @@ def prepare_files(artifacts, destination):
     for manifest, names in (
         ("iap2loc-windows-x64.exe.sha256", ["iap2loc-windows-x64.exe"]),
         ("iap2loc-android.apk.sha256", ["iap2loc-android.apk"]),
+        ("iap2loc-ios-unsigned.ipa.sha256", ["iap2loc-ios-unsigned.ipa"]),
         ("iap2loc-macos.sha256", ["iap2loc-macos-arm64.dmg", "iap2loc-macos-x64.dmg"]),
     ):
         (destination / manifest).write_text("".join(f"{verified[name]}  {name}\n" for name in names), encoding="ascii")

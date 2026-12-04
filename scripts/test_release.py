@@ -159,7 +159,7 @@ class PublisherTest(unittest.TestCase):
             for name in (RELEASE_FILES if complete else list(RELEASE_FILES)[:2])
         ]}
 
-    def test_payload_contains_exactly_seven_files_and_valid_manifests(self):
+    def test_payload_contains_all_five_installers_and_valid_manifests(self):
         destination = self.root / "payload"
         files = prepare_files(self.artifacts, destination)
         self.assertEqual(RELEASE_FILES, {file.name for file in files})
@@ -176,6 +176,19 @@ class PublisherTest(unittest.TestCase):
         self.assertFalse(github.release["prerelease"])
         self.assertEqual(RELEASE_FILES, {asset["name"] for asset in github.release["assets"]})
         self.assertEqual("a" * 40, github.release["target_commitish"])
+
+    def test_ios_is_required_and_release_uploads_exclude_checksum_sidecars(self):
+        github = FakeGitHub()
+        self.publish(github)
+        names = {asset["name"] for asset in github.release["assets"]}
+        self.assertIn("iap2loc-ios-unsigned.ipa", names)
+        self.assertEqual(5, len(names))
+        self.assertFalse(any(name.endswith(".sha256") or name == "SHA256SUMS" for name in names))
+        (self.artifacts / "iap2loc-ios-unsigned" / "iap2loc-ios-unsigned.ipa").unlink()
+        blocked = FakeGitHub()
+        with self.assertRaises(ValueError):
+            self.publish(blocked)
+        self.assertEqual([], blocked.calls)
 
     def test_suffixed_tag_is_published_as_prerelease(self):
         github = FakeGitHub()
@@ -300,7 +313,7 @@ class GitHubClientTest(unittest.TestCase):
         with patch("release.subprocess.run") as process:
             self.github.upload("v0.3.0", [Path("/tmp/installer with spaces.apk")])
             args = process.call_args.args[0]
-            self.assertIn("/tmp/installer with spaces.apk", args)
+        self.assertIn(str(Path("/tmp/installer with spaces.apk")), args)
             self.assertNotIn(self.github.token, args)
             self.assertEqual(self.github.token, process.call_args.kwargs["env"]["GH_TOKEN"])
 

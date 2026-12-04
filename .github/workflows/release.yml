@@ -22,6 +22,10 @@ on:
         description: '已有版本标签，重新构建全部平台并恢复未完成的草稿发布'
         required: true
         type: string
+      debug:
+        description: 'Run complete iOS unit and UI tests; default is smoke only'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -115,9 +119,20 @@ jobs:
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
+  ios:
+    needs: metadata
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/ios.yml
+    with:
+      tag: ${{ needs.metadata.outputs.tag }}
+      expected_commit: ${{ needs.metadata.outputs.commit }}
+      debug: ${{ inputs.debug || false }}
+
   publish:
     name: Publish verified installers together
-    needs: [metadata, windows, macos, android]
+    needs: [metadata, windows, macos, android, ios]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

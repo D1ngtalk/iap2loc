@@ -14,6 +14,10 @@ on:
       - 'scripts/generate-ios-project.sh'
       - 'scripts/ios/**'
       - '.github/workflows/ios.yml'
+      - '.github/workflows/ios-release.yml'
+      - '.github/workflows/release.yml'
+      - 'scripts/release.py'
+      - 'scripts/test_release.py'
   pull_request:
     paths:
       - 'ios/**'
@@ -22,15 +26,41 @@ on:
       - 'scripts/generate-ios-project.sh'
       - 'scripts/ios/**'
       - '.github/workflows/ios.yml'
+      - '.github/workflows/ios-release.yml'
+      - '.github/workflows/release.yml'
+      - 'scripts/release.py'
+      - 'scripts/test_release.py'
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        default: ''
+      source_ref:
+        type: string
+        default: ''
+      expected_commit:
+        type: string
+        default: ''
+      debug:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
+      tag:
+        description: 'Optional existing release tag; empty builds the selected branch'
+        type: string
+        default: ''
+      debug:
+        description: 'Run all unit and UI tests on both devices (default: smoke only)'
+        type: boolean
+        default: false
       ui_scope:
-        description: 'UI test scope (changed = affected features since the last successful run)'
+        description: 'Debug only: all UI cases, or affected features since the last successful run'
         type: choice
         options: [changed, all]
-        default: changed
+        default: all
       ui_tests:
-        description: 'Optional comma-separated UI case names for focused diagnosis; empty uses normal affected-feature coverage'
+        description: 'Debug only: optional comma-separated UI cases for focused diagnosis'
         type: string
         default: ''
 
@@ -39,8 +69,8 @@ permissions:
   actions: read
 
 concurrency:
-  group: iap2loc-ios-${{ github.ref }}
-  cancel-in-progress: true
+  group: iap2loc-ios-${{ github.event.release.tag_name || inputs.tag || inputs.source_ref || github.ref }}-${{ github.workflow }}
+  cancel-in-progress: ${{ !inputs.tag && github.event_name != 'release' }}
 
 env:
   DOTNET_NOLOGO: 'true'
@@ -52,30 +82,66 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       ui_plan: ${{ steps.ui_plan.outputs.ui_plan }}
+      marketing_version: ${{ steps.version.outputs.marketing_version }}
+      build_version: ${{ steps.version.outputs.build_version }}
+      display_version: ${{ steps.version.outputs.display_version }}
+      tag: ${{ steps.version.outputs.tag }}
+      commit: ${{ steps.version.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
         with:
+          repository: D1ngtalk/iap2loc
+          ref: ${{ inputs.source_ref || ((github.event.release.tag_name || inputs.tag) && format('refs/tags/{0}', github.event.release.tag_name || inputs.tag)) || github.ref }}
           fetch-depth: 0
+      - name: Verify release and version tooling
+        env:
+          DEBUG_TESTS: ${{ inputs.debug }}
+          UI_TESTS: ${{ inputs.ui_tests }}
+        run: |
+          if [ -n "$UI_TESTS" ] && [ "$DEBUG_TESTS" != 'true' ]; then
+            echo 'Set debug=true to request UI diagnostics.' >&2
+            exit 1
+          fi
+          python3 -m unittest discover -s scripts -p 'test_release.py' -v
+          python3 -B scripts/ios/test_version.py
+      - name: Validate workflow definitions
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$RUNNER_TEMP/actionlint.tar.gz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -shellcheck='' -pyflakes=''
+      - name: Resolve source version
+        id: version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+        run: python3 scripts/ios/version.py --tag "$RELEASE_TAG" --expected-commit "$EXPECTED_COMMIT" --github-output "$GITHUB_OUTPUT"
       - name: Verify UI test selection rules
         run: python3 -B scripts/ios/test_select_ui_tests.py
-      - name: Select affected UI tests
+      - name: Select debug UI tests
+        if: inputs.debug
         id: ui_plan
         env:
           GH_TOKEN: ${{ github.token }}
-          UI_SCOPE: ${{ inputs.ui_scope || 'changed' }}
+          UI_SCOPE: ${{ inputs.ui_scope || 'all' }}
           UI_TESTS: ${{ inputs.ui_tests || '' }}
         run: python3 -B scripts/ios/select-ui-tests.py --scope "$UI_SCOPE" --only "$UI_TESTS" --output "$GITHUB_OUTPUT"
       - uses: actions/setup-dotnet@v4
+        if: inputs.debug
         with:
           dotnet-version: '10.0.x'
-      - run: dotnet run --project android/tools/golden-vectors/GoldenVectors.csproj -c Release -- vectors ios/iap2locTests/Fixtures/csharp-vectors.json
+      - if: inputs.debug
+        run: dotnet run --project android/tools/golden-vectors/GoldenVectors.csproj -c Release -- vectors ios/iap2locTests/Fixtures/csharp-vectors.json
       - uses: actions/upload-artifact@v4
+        if: inputs.debug
         with:
           name: ios-protocol-vectors
           path: ios/iap2locTests/Fixtures/csharp-vectors.json
           retention-days: 7
 
   compatibility:
+    if: inputs.debug
     name: Compile older SDK fallback
     runs-on: macos-15-intel
     timeout-minutes: 15
@@ -84,6 +150,9 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: '1'
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: D1ngtalk/iap2loc
+          ref: ${{ inputs.source_ref || ((github.event.release.tag_name || inputs.tag) && format('refs/tags/{0}', github.event.release.tag_name || inputs.tag)) || github.ref }}
       - run: command -v xcodegen || brew install xcodegen
       - run: xcodegen generate
         working-directory: ios
@@ -94,25 +163,25 @@ jobs:
     name: Test ${{ matrix.device }}
     needs: vectors
     # macOS 15 ARM provides both runtimes; avoid the repeatedly unavailable macOS 26 queue.
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-15
     # Glass tests can finish near 25 minutes on a cold runner; allow result upload
     # and simulator cleanup to complete without cancelling an otherwise green run.
     timeout-minutes: ${{ matrix.device == 'glass' && 45 || 35 }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - device: glass
-            runner: macos-15
-          - device: compact
-            runner: macos-15
+        device: ${{ fromJSON(inputs.debug && '["glass","compact"]' || '["compact"]') }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
       HOMEBREW_NO_AUTO_UPDATE: '1'
       UI_TEST_PLAN: ${{ needs.vectors.outputs.ui_plan }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: D1ngtalk/iap2loc
+          ref: ${{ inputs.source_ref || ((github.event.release.tag_name || inputs.tag) && format('refs/tags/{0}', github.event.release.tag_name || inputs.tag)) || github.ref }}
       - uses: actions/download-artifact@v4
+        if: inputs.debug
         with:
           name: ios-protocol-vectors
           path: ios/iap2locTests/Fixtures
@@ -133,16 +202,19 @@ jobs:
           xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug \
             -destination 'id=${{ matrix.device == 'glass' && steps.simulator.outputs.udid || steps.simulator.outputs.compact }}' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO build-for-testing -quiet 2>&1 | tee "$RUNNER_TEMP/build.log"
-      - name: Run unit tests first without rebuilding
+      - name: Run smoke or full unit tests without rebuilding
         working-directory: ios
         run: |
           set -o pipefail
+          unit_scope='-only-testing:iap2locTests/SmokeTests'
+          if [ '${{ inputs.debug }}' = 'true' ]; then unit_scope='-only-testing:iap2locTests'; fi
           xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug \
             -destination 'id=${{ matrix.device == 'glass' && steps.simulator.outputs.udid || steps.simulator.outputs.compact }}' \
             -derivedDataPath build -resultBundlePath build/UnitResults.xcresult \
-            -parallel-testing-enabled NO -only-testing:iap2locTests \
+            -parallel-testing-enabled NO "$unit_scope" \
             CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | tee "$RUNNER_TEMP/unit.log"
-      - name: Run affected UI tests without rebuilding
+      - name: Run debug UI tests without rebuilding
+        if: inputs.debug
         working-directory: ios
         run: |
           set -o pipefail
@@ -168,6 +240,17 @@ jobs:
             -default-test-execution-time-allowance 150 -maximum-test-execution-time-allowance 180 \
             "${test_args[@]}" \
             CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | tee "$RUNNER_TEMP/test.log"
+      - name: Smoke-test launch and main destinations
+        if: ${{ !inputs.debug }}
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Debug \
+            -destination 'id=${{ steps.simulator.outputs.compact }}' -derivedDataPath build \
+            -resultBundlePath build/Results.xcresult -parallel-testing-enabled NO \
+            -only-testing:iap2locUITests/LaunchSmokeTests \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
+            CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | tee "$RUNNER_TEMP/test.log"
       - name: Export screenshots and summary
         if: ${{ !cancelled() }}
         working-directory: ios
@@ -183,6 +266,7 @@ jobs:
             xcrun xcresulttool get test-results summary --path build/UnitResults.xcresult > build/ui-screenshots/unit-summary.json
           fi
       - name: Verify screenshot evidence
+        if: inputs.debug
         run: python3 -B scripts/ios/select-ui-tests.py --verify ios/build/ui-screenshots --plan "$RUNNER_TEMP/ui-test-plan.json"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -198,7 +282,8 @@ jobs:
 
   package:
     name: Build and verify unsigned IPA
-    needs: [tests, compatibility]
+    needs: [vectors, tests, compatibility]
+    if: ${{ !cancelled() && needs.vectors.result == 'success' && needs.tests.result == 'success' && (needs.compatibility.result == 'success' || needs.compatibility.result == 'skipped') }}
     runs-on: macos-15-intel
     timeout-minutes: 15
     env:
@@ -206,30 +291,38 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: '1'
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: D1ngtalk/iap2loc
+          ref: ${{ inputs.source_ref || ((github.event.release.tag_name || inputs.tag) && format('refs/tags/{0}', github.event.release.tag_name || inputs.tag)) || github.ref }}
       - run: command -v xcodegen || brew install xcodegen
       - run: xcodegen generate
         working-directory: ios
       - name: Build the unsigned IPA
         working-directory: ios
         env:
-          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          APP_VERSION: ${{ needs.vectors.outputs.marketing_version }}
+          APP_BUILD: ${{ needs.vectors.outputs.build_version }}
+          APP_DISPLAY_VERSION: ${{ needs.vectors.outputs.display_version }}
         run: |
           set -euo pipefail
-          version="${RELEASE_TAG#v}"
-          if [ -z "$version" ]; then version="0.0.0-dev+${GITHUB_SHA::7}"; fi
           xcodebuild -project iap2loc.xcodeproj -scheme iap2loc -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build-device \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            MARKETING_VERSION="$version" \
+            MARKETING_VERSION="$APP_VERSION" CURRENT_PROJECT_VERSION="$APP_BUILD" \
+            IAP2LOC_DISPLAY_VERSION="$APP_DISPLAY_VERSION" \
             build -quiet
           mkdir -p out/Payload
           cp -R build-device/Build/Products/Release-iphoneos/iap2loc.app out/Payload/
           (cd out && zip -qry iap2loc-ios-unsigned.ipa Payload)
-          echo "version=$version" >> "$GITHUB_ENV"
+          echo "version=$APP_DISPLAY_VERSION" >> "$GITHUB_ENV"
 
       # The public IPA only works with an identity the user imports, so it must never carry MFi
       # material. Same rule the Android build enforces on the APK.
       - name: Verify the IPA contents
+        env:
+          APP_VERSION: ${{ needs.vectors.outputs.marketing_version }}
+          APP_BUILD: ${{ needs.vectors.outputs.build_version }}
+          APP_DISPLAY_VERSION: ${{ needs.vectors.outputs.display_version }}
         working-directory: ios/out
         run: |
           set -euo pipefail
@@ -248,7 +341,11 @@ jobs:
           plutil -extract NSExtension.NSExtensionPointIdentifier raw -o - "$extension/Info.plist" | grep -qx 'com.apple.widgetkit-extension'
           plutil -extract MinimumOSVersion raw -o - "$extension/Info.plist" | grep -qx '16.2'
           lipo -info "$extension/LocationActivityExtension" | tee /dev/stderr | grep -q 'arm64'
-          plutil -extract CFBundleShortVersionString raw -o - Payload/iap2loc.app/Info.plist
+          test "$(plutil -extract CFBundleShortVersionString raw -o - Payload/iap2loc.app/Info.plist)" = "$APP_VERSION"
+          test "$(plutil -extract CFBundleVersion raw -o - Payload/iap2loc.app/Info.plist)" = "$APP_BUILD"
+          test "$(plutil -extract IAP2LocDisplayVersion raw -o - Payload/iap2loc.app/Info.plist)" = "$APP_DISPLAY_VERSION"
+          test "$(plutil -extract CFBundleShortVersionString raw -o - "$extension/Info.plist")" = "$APP_VERSION"
+          test "$(plutil -extract CFBundleVersion raw -o - "$extension/Info.plist")" = "$APP_BUILD"
           lipo -info Payload/iap2loc.app/iap2loc | tee /dev/stderr | grep -q 'arm64'
           size="$(du -h iap2loc-ios-unsigned.ipa | cut -f1)"
           echo "IPA size $size"

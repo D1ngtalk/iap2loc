@@ -188,8 +188,7 @@ jobs:
           test -f iap2loc-windows-x64.exe
           test -f SHA256SUMS
 
-          # Distinct asset name: the macOS workflow publishes its own checksum file.
-          mv SHA256SUMS iap2loc-windows-x64.exe.sha256
+          sha256sum -c SHA256SUMS
 
           if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "release $RELEASE_TAG not found; publish the release first" >&2
@@ -197,7 +196,7 @@ jobs:
           fi
 
           gh release upload "$RELEASE_TAG" \
-            iap2loc-windows-x64.exe iap2loc-windows-x64.exe.sha256 \
+            iap2loc-windows-x64.exe \
             --repo "$GITHUB_REPOSITORY" \
             --clobber
 
