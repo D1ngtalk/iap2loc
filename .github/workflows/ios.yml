@@ -91,7 +91,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: D1ngtalk/iap2loc
-          ref: ${{ inputs.source_ref || ((github.event.release.tag_name || inputs.tag) && format('refs/tags/{0}', github.event.release.tag_name || inputs.tag)) || github.ref }}
+          ref: ${{ inputs.source_ref || ((github.event.release.tag_name || inputs.tag) && format('refs/tags/{0}', github.event.release.tag_name || inputs.tag)) || github.sha }}
           fetch-depth: 0
       - name: Verify release and version tooling
         env:
@@ -152,7 +152,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: D1ngtalk/iap2loc
-          ref: ${{ inputs.source_ref || ((github.event.release.tag_name || inputs.tag) && format('refs/tags/{0}', github.event.release.tag_name || inputs.tag)) || github.ref }}
+          ref: ${{ inputs.source_ref || ((github.event.release.tag_name || inputs.tag) && format('refs/tags/{0}', github.event.release.tag_name || inputs.tag)) || github.sha }}
       - run: command -v xcodegen || brew install xcodegen
       - run: xcodegen generate
         working-directory: ios
@@ -179,7 +179,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: D1ngtalk/iap2loc
-          ref: ${{ inputs.source_ref || ((github.event.release.tag_name || inputs.tag) && format('refs/tags/{0}', github.event.release.tag_name || inputs.tag)) || github.ref }}
+          ref: ${{ inputs.source_ref || ((github.event.release.tag_name || inputs.tag) && format('refs/tags/{0}', github.event.release.tag_name || inputs.tag)) || github.sha }}
       - uses: actions/download-artifact@v4
         if: inputs.debug
         with:
@@ -293,7 +293,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: D1ngtalk/iap2loc
-          ref: ${{ inputs.source_ref || ((github.event.release.tag_name || inputs.tag) && format('refs/tags/{0}', github.event.release.tag_name || inputs.tag)) || github.ref }}
+          ref: ${{ inputs.source_ref || ((github.event.release.tag_name || inputs.tag) && format('refs/tags/{0}', github.event.release.tag_name || inputs.tag)) || github.sha }}
       - run: command -v xcodegen || brew install xcodegen
       - run: xcodegen generate
         working-directory: ios
