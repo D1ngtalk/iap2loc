@@ -239,9 +239,11 @@ final class InterfaceTests: XCTestCase {
     private func finishReadingDisclaimer() {
         let end = app.staticTexts["disclaimer.end"]
         let scroll = app.scrollViews["disclaimer.scroll"]
+        let viewport = scroll.frame
         for _ in 0..<24 {
-            if end.exists && end.isHittable && end.frame.maxY <= scroll.frame.maxY + 1 { break }
-            scroll.swipeUp(velocity: .fast)
+            let frame = end.frame
+            if frame.minY >= viewport.minY && frame.maxY <= viewport.maxY + 1 { break }
+            scroll.swipeUp(velocity: XCUIGestureVelocity(rawValue: 5000))
         }
         XCTAssertTrue(end.isHittable, "the full disclaimer must be scrolled to its end")
         let read = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "已阅读"), object: app.buttons["disclaimer.done"])
@@ -306,7 +308,7 @@ final class InterfaceTests: XCTestCase {
         let entry = app.buttons["settings.onboarding"]
         reveal(entry)
         entry.tap()
-        XCTAssertTrue(app.buttons["onboarding.consent"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.switches["onboarding.consent"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["onboarding.disclaimer"].value as? String, "已阅读")
         // A normal tap must work after a blocked attempt; dragging must not be necessary.
         app.switches["onboarding.consent"].tap()
