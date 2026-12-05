@@ -118,13 +118,14 @@ struct StatusPill: View {
     let text: String
     var color: Color = AppTheme.accent
     var symbol: String? = nil
+    var font: Font = .caption.weight(.semibold)
 
     var body: some View {
         HStack(spacing: 5) {
             if let symbol { Image(systemName: symbol) }
             Text(text)
         }
-        .font(.caption.weight(.semibold))
+        .font(font)
         .foregroundStyle(color)
         .padding(.horizontal, 9)
         .padding(.vertical, 5)

@@ -228,21 +228,22 @@ struct SettingsView: View {
             Section {
                 LabeledContent(L10n.text("当前身份"), value: L10n.text("使用内置身份"))
                 if let description = model.identity.provisionedDescription {
-                    Text(description).font(.footnote).foregroundStyle(AppTheme.secondary)
+                    Text(description).font(.subheadline).foregroundStyle(AppTheme.secondary)
                 }
             }
+            .font(.subheadline)
         }
         Section {
             HStack {
                 Text(L10n.text("认证材料"))
                 Spacer()
-                StatusPill(text: mfiStatus, color: mfiColor)
+                StatusPill(text: mfiStatus, color: mfiColor, font: .subheadline.weight(.medium))
             }
             ValueRow(label: L10n.text("私钥文件"), value: model.identity.hasKey ? L10n.text("已导入") : L10n.text("未导入"))
             ValueRow(label: L10n.text("证书文件"), value: model.identity.hasCertificate ? L10n.text("已导入") : L10n.text("未导入"))
             if let warning = model.identity.warning {
                 Text(warning)
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(AppTheme.warning)
             }
 
@@ -252,28 +253,29 @@ struct SettingsView: View {
                 HStack {
                     Text(L10n.text("私钥匹配")).foregroundStyle(AppTheme.secondary)
                     Spacer()
-                    StatusPill(text: matchText(report.keyMatchesCertificate), color: mfiColor)
+                    StatusPill(text: matchText(report.keyMatchesCertificate), color: mfiColor,
+                               font: .subheadline.weight(.medium))
                 }
                 ForEach(report.certificates.indices, id: \.self) { index in
                     let info = report.certificates[index]
                     DisclosureGroup {
-                        Text(info.subject).font(.system(.caption, design: .monospaced))
+                        Text(info.subject).font(.system(.subheadline, design: .monospaced))
                             .textSelection(.enabled)
                         Text(L10n.text("签发者 \(info.issuer)"))
-                            .font(.caption2)
+                            .font(.subheadline)
                             .foregroundStyle(.secondary)
                         Text(validityText(info))
-                            .font(.caption2)
+                            .font(.subheadline)
                             .foregroundStyle(info.isValid() ? Color.secondary : Color.red)
                     } label: {
                         VStack(alignment: .leading, spacing: 5) {
                             Text(L10n.text("证书 \(index + 1)")).font(.subheadline.weight(.medium))
-                            Text(info.subject).font(.caption).foregroundStyle(AppTheme.secondary).lineLimit(2)
+                            Text(info.subject).font(.subheadline).foregroundStyle(AppTheme.secondary).lineLimit(2)
                         }
                     }
                 }
             } else if let error = model.identity.reportError {
-                Text(error).font(.caption).foregroundStyle(.red)
+                Text(error).font(.subheadline).foregroundStyle(.red)
             }
 
             Button {
@@ -285,14 +287,16 @@ struct SettingsView: View {
 
             if let importMessage {
                 Text(importMessage)
-                    .font(.caption2)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
         } header: {
             Text(L10n.text("MFi 身份"))
         } footer: {
             Text(L10n.text("选择 identity.pk8（私钥）与 certificate.p7b（证书链），或放入「文件」App → 我的 iPhone → iap2loc → identity。材料仅保存在本机，需使用合法取得的身份。"))
+                .font(.subheadline)
         }
+        .font(.subheadline)
         .listRowBackground(AppTheme.surface)
     }
 
@@ -301,12 +305,14 @@ struct SettingsView: View {
             Section {
                 Button(role: .destructive) { confirmDelete = true } label: {
                     Label(L10n.text("删除已导入的身份"), systemImage: "trash")
+                        .font(.subheadline)
                         .foregroundStyle(AppTheme.error)
                 }
             } header: {
                 Text(L10n.text("移除材料"))
             } footer: {
                 Text(L10n.text("删除本机保存的导入文件，之后可重新导入。"))
+                    .font(.subheadline)
             }
             .listRowBackground(AppTheme.error.opacity(0.07))
         }

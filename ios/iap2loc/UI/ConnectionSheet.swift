@@ -19,13 +19,21 @@ struct ConnectionSheet: View {
                                    symbol: model.locationStatus.symbol)
                     }
                     LabeledContent(L10n.text("运行"), value: model.locationState.title)
-                    LabeledContent(L10n.text("坐标策略"), value: model.mapDatum.policyDescription)
-                    LabeledContent(L10n.text("系统采纳")) {
-                        Text(model.verificationText)
-                            .font(.footnote)
-                            .foregroundStyle(AppTheme.secondary)
-                            .multilineTextAlignment(.trailing)
+                    LabeledContent(L10n.text("坐标策略")) {
+                        StatusPill(text: model.mapDatum.policyDescription,
+                                   color: model.mapDatum.confirmedProjection == nil ? AppTheme.secondary : AppTheme.success)
                     }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(L10n.text("坐标策略"))
+                    .accessibilityValue(model.mapDatum.policyDescription)
+                    .accessibilityIdentifier("connection.coordinatePolicy")
+                    LabeledContent(L10n.text("系统采纳")) {
+                        StatusPill(text: model.verificationText, color: adoptionColor)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(L10n.text("系统采纳"))
+                    .accessibilityValue(model.verificationText)
+                    .accessibilityIdentifier("connection.adoption")
                     if let fix = model.reporter.fix {
                         LabeledContent(L10n.text("最近定位精度"), value: String(format: "±%.0f m", fix.accuracy))
                         if !fix.isFresh(at: Date()) {
@@ -160,6 +168,11 @@ struct ConnectionSheet: View {
         case .failed, .unavailable: return AppTheme.error
         case .idle: return AppTheme.secondary
         }
+    }
+
+    private var adoptionColor: Color {
+        guard let fix = model.reporter.fix, fix.isFresh(at: Date()) else { return AppTheme.secondary }
+        return fix.producedByAccessory == true ? AppTheme.success : AppTheme.warning
     }
 
     private func authenticationText(_ session: SessionSnapshot) -> String {

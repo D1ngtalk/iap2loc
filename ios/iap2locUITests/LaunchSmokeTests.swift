@@ -11,6 +11,14 @@ final class LaunchSmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["console.status"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["console.start"].exists)
         XCTAssertFalse(app.buttons["console.start"].isEnabled)
+        app.buttons["console.status"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["connection.coordinatePolicy"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["connection.adoption"].exists)
+        let status = XCTAttachment(screenshot: app.screenshot())
+        status.name = "smoke-location-status-labels"
+        status.lifetime = .keepAlways
+        add(status)
+        app.navigationBars.buttons["完成"].tap()
         app.tabBars.buttons["日志"].tap()
         XCTAssertTrue(app.buttons["logs.follow"].waitForExistence(timeout: 5))
         app.tabBars.buttons["设置"].tap()
@@ -19,6 +27,12 @@ final class LaunchSmokeTests: XCTestCase {
         screenshot.name = "smoke-settings"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+        app.buttons["settings.mfi"].tap()
+        XCTAssertTrue(app.buttons["settings.importIdentity"].waitForExistence(timeout: 5))
+        let mfi = XCTAttachment(screenshot: app.screenshot())
+        mfi.name = "smoke-mfi-typography"
+        mfi.lifetime = .keepAlways
+        add(mfi)
     }
 
     func testLanguageSwitchAndPersistence() {
