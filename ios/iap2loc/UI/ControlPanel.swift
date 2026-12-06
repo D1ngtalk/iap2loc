@@ -425,9 +425,9 @@ struct ControlPanel: View {
 /// Center the icon above its title so narrow route actions share the same alignment and height.
 private struct ConsoleActionLabelStyle: LabelStyle {
     @ScaledMetric(relativeTo: .body) private var iconHeight: CGFloat = 18
-    @ScaledMetric(relativeTo: .footnote) private var titleHeight: CGFloat = 32
+    @ScaledMetric(relativeTo: .footnote) private var titleHeight: CGFloat = 36
 
-    init(titleHeight: CGFloat = 32) {
+    init(titleHeight: CGFloat = 36) {
         _titleHeight = ScaledMetric(wrappedValue: titleHeight, relativeTo: .footnote)
     }
 
