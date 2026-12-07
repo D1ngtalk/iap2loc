@@ -310,20 +310,20 @@ struct ControlPanel: View {
                 Button(action: onConfig) {
                     Label(L10n.text("定位参数"), systemImage: "slider.horizontal.3")
                 }
-                .buttonStyle(QuietActionStyle())
+                .buttonStyle(QuietActionStyle(horizontalPadding: 8))
                 .accessibilityIdentifier("console.config")
                 .buttonHint(L10n.text("编辑完整定位参数")) { model.showToast($0) }
 
                 if model.draft.mode == .path {
                     Button(action: onImportGPX) { Label(L10n.text("导入 GPX"), systemImage: "square.and.arrow.down") }
-                        .buttonStyle(QuietActionStyle())
+                        .buttonStyle(QuietActionStyle(horizontalPadding: 8))
                         .accessibilityIdentifier("console.gpx")
                         .disabled(model.routeEditingLocked)
                         .buttonHint(L10n.text("导入 GPX 路径文件")) { model.showToast($0) }
                     Button(action: onRoute) {
                         Label(L10n.text("编辑路径"), systemImage: "point.topleft.down.curvedto.point.bottomright.up")
                     }
-                    .buttonStyle(QuietActionStyle())
+                    .buttonStyle(QuietActionStyle(horizontalPadding: 8))
                     .accessibilityIdentifier("console.route")
                     .disabled(model.routeEditingLocked)
                     .buttonHint(L10n.text("查看和编辑路径点")) { model.showToast($0) }
@@ -422,7 +422,7 @@ struct ControlPanel: View {
     }
 }
 
-/// Center the icon above its title so narrow route actions share the same alignment and height.
+/// Keep the icon on the left, vertically centered against the entire two-line title block.
 private struct ConsoleActionLabelStyle: LabelStyle {
     @ScaledMetric(relativeTo: .body) private var iconHeight: CGFloat = 18
     @ScaledMetric(relativeTo: .footnote) private var titleHeight: CGFloat = 36
@@ -432,19 +432,18 @@ private struct ConsoleActionLabelStyle: LabelStyle {
     }
 
     func makeBody(configuration: Configuration) -> some View {
-        VStack(spacing: 6) {
+        HStack(alignment: .center, spacing: 6) {
             configuration.icon
                 .font(.body)
-                .frame(maxWidth: .infinity)
-                .frame(height: iconHeight)
+                .frame(width: iconHeight, height: iconHeight)
                 .accessibilityHidden(true)
             configuration.title
-                .multilineTextAlignment(.center)
+                .multilineTextAlignment(.leading)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: titleHeight, alignment: .top)
+                .frame(maxWidth: .infinity, minHeight: titleHeight, alignment: .leading)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 4)
     }
 }
 

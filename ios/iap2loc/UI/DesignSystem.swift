@@ -171,12 +171,13 @@ struct SecondaryActionStyle: ButtonStyle {
 /// Small secondary action inside the map panel: icon + label, no chrome.
 struct QuietActionStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    var horizontalPadding: CGFloat = 14
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.footnote.weight(.semibold))
             .foregroundStyle(AppTheme.text)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, horizontalPadding)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(AppTheme.text.opacity(configuration.isPressed ? 0.14 : 0.07),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
