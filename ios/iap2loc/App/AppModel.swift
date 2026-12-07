@@ -308,9 +308,12 @@ final class AppModel: ObservableObject {
         guard let fix = reporter.fix, fix.isVisible(at: Date()) else { return nil }
         return fix
     }
+    var systemLocationFromAccessory: Bool {
+        guard let fix = reporter.fix, fix.isFresh(at: Date()) else { return false }
+        return fix.producedByAccessory == true
+    }
     var verificationText: String {
-        guard let fix = reporter.fix, fix.isFresh(at: Date()) else { return L10n.text("等待有效系统定位") }
-        return fix.producedByAccessory == true ? L10n.text("系统定位来自配件") : L10n.text("系统定位来源不是配件")
+        systemLocationFromAccessory ? L10n.text("来自配件") : L10n.text("其他来源")
     }
 
     init(documentsDirectory: URL? = nil, appSettings: AppSettings? = nil, startServices: Bool = true,

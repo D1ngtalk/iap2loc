@@ -14,6 +14,9 @@ final class LaunchSmokeTests: XCTestCase {
         app.buttons["console.status"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["connection.coordinatePolicy"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["connection.adoption"].exists)
+        let source = app.descendants(matching: .any)["connection.adoption"].value as? String ?? ""
+        XCTAssertTrue(["来自配件", "其他来源"].contains(source))
+        XCTAssertFalse(app.staticTexts["运行"].exists)
         let status = XCTAttachment(screenshot: app.screenshot())
         status.name = "smoke-location-status-labels"
         status.lifetime = .keepAlways
@@ -78,6 +81,12 @@ final class LaunchSmokeTests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["Console"].exists)
         app.tabBars.buttons["Console"].tap()
         XCTAssertTrue(app.buttons["console.start"].label.contains("Start Location"))
+        app.buttons["console.status"].tap()
+        let adoption = app.descendants(matching: .any)["connection.adoption"]
+        XCTAssertTrue(adoption.waitForExistence(timeout: 5))
+        XCTAssertTrue(["Accessory", "Other Source"].contains(adoption.value as? String ?? ""))
+        XCTAssertFalse(app.staticTexts["Runtime"].exists)
+        app.navigationBars.buttons["Done"].tap()
         let mode = app.segmentedControls["console.mode"]
         XCTAssertTrue(mode.buttons["Point"].exists)
         XCTAssertTrue(mode.buttons["Route"].exists)

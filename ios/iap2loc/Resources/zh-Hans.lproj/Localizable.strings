@@ -1,4 +1,6 @@
 /* iap2loc interface strings. Numbered tokens contain runtime values. */
+"来自配件" = "来自配件";
+"其他来源" = "其他来源";
 "\n时间：" = "\n时间：";
 "\n精度 ±{0} m · 来源：{1}" = "\n精度 ±{0} m · 来源：{1}";
 "CoreAccessories 无法加载" = "CoreAccessories 无法加载";

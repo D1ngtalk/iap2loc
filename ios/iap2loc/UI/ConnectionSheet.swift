@@ -18,7 +18,6 @@ struct ConnectionSheet: View {
                         StatusPill(text: model.locationStatus.title, color: locationColor,
                                    symbol: model.locationStatus.symbol)
                     }
-                    LabeledContent(L10n.text("运行"), value: model.locationState.title)
                     LabeledContent(L10n.text("坐标策略")) {
                         StatusPill(text: model.mapDatum.policyDescription,
                                    color: model.mapDatum.confirmedProjection == nil ? AppTheme.secondary : AppTheme.success)
@@ -171,8 +170,7 @@ struct ConnectionSheet: View {
     }
 
     private var adoptionColor: Color {
-        guard let fix = model.reporter.fix, fix.isFresh(at: Date()) else { return AppTheme.secondary }
-        return fix.producedByAccessory == true ? AppTheme.success : AppTheme.warning
+        model.systemLocationFromAccessory ? AppTheme.success : AppTheme.secondary
     }
 
     private func authenticationText(_ session: SessionSnapshot) -> String {
