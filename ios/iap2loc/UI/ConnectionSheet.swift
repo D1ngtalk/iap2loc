@@ -61,10 +61,19 @@ struct ConnectionSheet: View {
                     .accessibilityValue(model.accessoryState.title)
                     .accessibilityIdentifier("connection.link")
                     if let session = model.sessions.first {
-                        LabeledContent(L10n.text("阶段"), value: session.stage.text)
-                        LabeledContent(L10n.text("链路"), value: session.link)
+                        LabeledContent(L10n.text("阶段")) {
+                            StageBadge(stage: session.stage)
+                        }
+                        .accessibilityIdentifier("connection.stage")
+                        LabeledContent(L10n.text("链路")) {
+                            StatusPill(text: session.link, color: transportLinkColor(session.link))
+                        }
+                        .accessibilityIdentifier("connection.linkState")
                         LabeledContent(L10n.text("已发送"), value: "\(session.sent)")
-                        LabeledContent(L10n.text("认证"), value: authenticationText(session))
+                        LabeledContent(L10n.text("认证")) {
+                            StatusPill(text: authenticationText(session), color: authenticationColor(session))
+                        }
+                        .accessibilityIdentifier("connection.authentication")
                         if let error = session.error {
                             Text(error)
                                 .font(.caption)
@@ -171,6 +180,21 @@ struct ConnectionSheet: View {
 
     private var adoptionColor: Color {
         model.systemLocationFromAccessory ? AppTheme.success : AppTheme.secondary
+    }
+
+    private func transportLinkColor(_ state: String) -> Color {
+        switch LinkState(rawValue: state) {
+        case .some(.normal): return AppTheme.success
+        case .some(.dead): return AppTheme.error
+        case .some(.detect), .some(.negotiate): return AppTheme.warning
+        case .none: return AppTheme.secondary
+        }
+    }
+
+    private func authenticationColor(_ session: SessionSnapshot) -> Color {
+        if session.authenticated { return AppTheme.success }
+        if session.authenticationFailed { return AppTheme.error }
+        return session.hasIdentity ? AppTheme.warning : AppTheme.secondary
     }
 
     private func authenticationText(_ session: SessionSnapshot) -> String {
