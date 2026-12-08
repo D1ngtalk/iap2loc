@@ -422,7 +422,7 @@ struct ControlPanel: View {
     }
 }
 
-/// Keep the icon on the left, vertically centered against the entire two-line title block.
+/// Center the whole icon-and-title group in its content area, with the icon on the left.
 private struct ConsoleActionLabelStyle: LabelStyle {
     @ScaledMetric(relativeTo: .body) private var iconHeight: CGFloat = 18
     @ScaledMetric(relativeTo: .footnote) private var titleHeight: CGFloat = 36
@@ -441,8 +441,9 @@ private struct ConsoleActionLabelStyle: LabelStyle {
                 .multilineTextAlignment(.leading)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: titleHeight, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, minHeight: titleHeight, alignment: .center)
         .padding(.vertical, 4)
     }
 }
