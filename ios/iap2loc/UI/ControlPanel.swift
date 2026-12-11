@@ -441,7 +441,6 @@ private struct ConsoleActionLabelStyle: LabelStyle {
                 .multilineTextAlignment(.leading)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, minHeight: titleHeight, alignment: .center)
         .padding(.vertical, 4)
