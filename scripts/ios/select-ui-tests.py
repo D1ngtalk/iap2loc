@@ -25,7 +25,7 @@ PATH = {"testPathControlsAndClear", "testConsoleSelectionPathAndSearch",
 NEW_POINT = {"testFreshLaunchAndMapStyles", "testPointSelectionAfterOffsetEdits",
              "testFirstOnboardingCompletionAllowsImmediateMapPicking"}
 TRANSFER = {"testConfigurationTransferEntries"}
-GUIDE = {"testOnboardingLight", "testOnboardingDark", "testAAAOnboardingBlocksConsentAndCloseUntilDisclaimerRead"}
+GUIDE = {"testOnboardingLight", "testOnboardingDark", "testAAAOnboardingBlocksNextAndCloseUntilDisclaimerRead"}
 DISCLAIMER = {"testDisclaimerLinksOpenTheBundledDocument"}
 DEPENDENCIES = {
     "UI/DesignSystem.swift": MAP | CONSOLE | QUICK | PATH | NEW_POINT,
