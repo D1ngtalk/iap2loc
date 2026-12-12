@@ -25,8 +25,10 @@ final class LaunchSmokeTests: XCTestCase {
         let end = app.staticTexts["disclaimer.end"]
         let viewport = scroll.frame
         for _ in 0..<24 {
-            let frame = end.frame
-            if frame.minY >= viewport.minY && frame.maxY <= viewport.maxY + 1 { break }
+            if end.exists {
+                let frame = end.frame
+                if frame.minY >= viewport.minY && frame.maxY <= viewport.maxY + 1 { break }
+            }
             scroll.swipeUp(velocity: XCUIGestureVelocity(rawValue: 5000))
         }
         XCTAssertTrue(end.isHittable)
@@ -151,6 +153,11 @@ final class LaunchSmokeTests: XCTestCase {
         console.name = "localization-english-console"
         console.lifetime = .keepAlways
         add(console)
+
+        app.buttons["console.mapStyle"].tap()
+        let standardMap = app.buttons["mapStyle.option.standard"]
+        XCTAssertTrue(standardMap.waitForExistence(timeout: 5), "menu anchoring must survive deferred geometry tracking")
+        standardMap.tap()
 
         let handle = app.buttons["console.panel.toggle"]
         for _ in 0..<3 where handle.value as? String != "Full Screen" {

@@ -5,19 +5,17 @@ import SwiftUI
 
 @MainActor
 final class MapOverlayTests: XCTestCase {
-    func testDisclaimerEndUsesTheVisibleScrollAreaAndTrailingPadding() {
-        XCTAssertFalse(DisclaimerReadingProgress.reachedEnd(contentHeight: 2000, offsetY: 0,
-            viewportHeight: 700, bottomInset: 34), "opening the document is not reading its end")
-        XCTAssertFalse(DisclaimerReadingProgress.reachedEnd(contentHeight: 2000, offsetY: 1300,
-            viewportHeight: 700, bottomInset: 34), "the safe area must not count as visible text")
-        XCTAssertTrue(DisclaimerReadingProgress.reachedEnd(contentHeight: 2000, offsetY: 1314,
-            viewportHeight: 700, bottomInset: 34), "a fully visible end marker needs no extra bounce")
-        XCTAssertTrue(DisclaimerReadingProgress.reachedEnd(contentHeight: 2000, offsetY: 1334,
-            viewportHeight: 700, bottomInset: 34))
-        XCTAssertFalse(DisclaimerReadingProgress.reachedEnd(contentHeight: 0, offsetY: 0,
-            viewportHeight: 700, bottomInset: 0), "an unlaid-out document must not count as read")
-        XCTAssertFalse(DisclaimerReadingProgress.reachedEnd(contentHeight: 2000, offsetY: 2000,
-            viewportHeight: 0, bottomInset: 0))
+    func testDisclaimerEndRequiresTheActualMarkerInsideTheViewport() {
+        let viewport = CGRect(x: 0, y: 100, width: 390, height: 600)
+        XCTAssertFalse(DisclaimerReadingProgress.endMarkerIsVisible(.zero, in: viewport))
+        XCTAssertFalse(DisclaimerReadingProgress.endMarkerIsVisible(
+            CGRect(x: 20, y: 710, width: 200, height: 20), in: viewport))
+        XCTAssertFalse(DisclaimerReadingProgress.endMarkerIsVisible(
+            CGRect(x: 20, y: 690, width: 200, height: 20), in: viewport))
+        XCTAssertTrue(DisclaimerReadingProgress.endMarkerIsVisible(
+            CGRect(x: 20, y: 680, width: 200, height: 20), in: viewport))
+        XCTAssertFalse(DisclaimerReadingProgress.endMarkerIsVisible(
+            CGRect(x: 20, y: 80, width: 200, height: 20), in: viewport))
     }
 
     func testFullPanelRequiresTwoSeparateDownwardPullsAfterReachingTop() {

@@ -53,7 +53,7 @@ struct TargetUpdate {
     var clearAccuracy = false
 }
 
-struct TargetState {
+struct TargetState: Equatable {
     var mode: TargetMode
     var latitude: Double
     var longitude: Double

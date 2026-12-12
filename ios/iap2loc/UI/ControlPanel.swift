@@ -52,9 +52,9 @@ struct ControlPanel: View {
             .accessibilityElement(children: .contain).accessibilityIdentifier("console.panel")
             .overlay(alignment: .top) { handle }
             .onPreferenceChange(PanelMeasurements.self) { measurements in
-                if let value = measurements[.summary], value > 0 { collapsedHeight = value + 40 }
-                if let value = measurements[.details], value > 0 { detailsHeight = value }
-                if let value = measurements[.overview], value > 0 { overviewHeight = value }
+                if let value = measurements[.summary], value > 0, abs(collapsedHeight - value - 40) > 0.5 { collapsedHeight = value + 40 }
+                if let value = measurements[.details], value > 0, abs(detailsHeight - value) > 0.5 { detailsHeight = value }
+                if let value = measurements[.overview], value > 0, abs(overviewHeight - value) > 0.5 { overviewHeight = value }
             }
             .onChange(of: size) { _ in topPullState = PanelTopPullState() }
     }

@@ -21,7 +21,7 @@ struct RoadRoutePlan {
     }
 }
 
-struct SessionSnapshot: Identifiable {
+struct SessionSnapshot: Identifiable, Equatable {
     var id: String
     var label: String
     var stage: SessionStage
@@ -128,7 +128,17 @@ final class AppModel: ObservableObject {
     let accessory: AccessoryCoordinator
 
     @Published var draft = TargetDraft()
-    @Published var route: [RouteVertex] = []
+    @Published var route: [RouteVertex] = [] {
+        didSet { cachedMapRoute = nil }
+    }
+    private var cachedMapRoute: [CLLocationCoordinate2D]?
+    /// Reproject only after a route edit or coordinate-policy change, never per animation frame.
+    var mapRouteCoordinates: [CLLocationCoordinate2D] {
+        if let cachedMapRoute { return cachedMapRoute }
+        let coordinates = route.map { mapDatum.map($0.point) }
+        cachedMapRoute = coordinates
+        return coordinates
+    }
     @Published var routeDirty = false
     @Published private(set) var pathMovementPaused = false
     @Published private(set) var pathSeeking = false
@@ -158,7 +168,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var mapCameraCenter: CLLocationCoordinate2D?
     /// MapKit observations stay separate from CLLocationManager and all streaming state.
     @Published private(set) var mapLocationObservation: MapLocationObservation?
-    @Published private(set) var mapDatum = MapDatum()
+    @Published private(set) var mapDatum = MapDatum() {
+        didSet { if oldValue.projection != mapDatum.projection { cachedMapRoute = nil } }
+    }
     private var targetCoordinateChangedAt = Date()
     private var mapTargetSelection: NativeMapSelection?
     private var mapRouteSelections: [Int: NativeMapSelection] = [:]
@@ -345,11 +357,6 @@ final class AppModel: ObservableObject {
 
         // The console shows the location state; the coordinator publishes the accessory state, so
         // forward its changes instead of polling it into a second copy.
-        accessory.objectWillChange
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.objectWillChange.send() }
-            .store(in: &cancellables)
-
         for publisher in [settings.objectWillChange.eraseToAnyPublisher(),
                           identity.objectWillChange.eraseToAnyPublisher(),
                           reporter.objectWillChange.eraseToAnyPublisher()] {
@@ -360,6 +367,7 @@ final class AppModel: ObservableObject {
             }.store(in: &cancellables)
         }
         accessory.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
+            self?.objectWillChange.send()
             self?.updateLocationStatus()
         }.store(in: &cancellables)
         statusStore.$snapshot.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
@@ -414,17 +422,17 @@ final class AppModel: ObservableObject {
 
     private func startRefresh() {
         let timer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
-            Task { [weak self] in
-                await MainActor.run { self?.refresh() }
-            }
+            Task { @MainActor [weak self] in self?.refresh() }
         }
         RunLoop.main.add(timer, forMode: .common)
         refreshTimer = timer
     }
 
     func refresh() {
-        target = manager.target.snapshot()
-        sessions = manager.list().map(SessionSnapshot.init)
+        let nextTarget = manager.target.snapshot()
+        if nextTarget != target { target = nextTarget }
+        let nextSessions = manager.list().map(SessionSnapshot.init)
+        if nextSessions != sessions { sessions = nextSessions }
         refreshMapDatum()
         finishDeviceCameraRequest()
 

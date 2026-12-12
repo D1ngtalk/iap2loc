@@ -245,8 +245,10 @@ final class InterfaceTests: XCTestCase {
         let scroll = app.scrollViews["disclaimer.scroll"]
         let viewport = scroll.frame
         for _ in 0..<24 {
-            let frame = end.frame
-            if frame.minY >= viewport.minY && frame.maxY <= viewport.maxY + 1 { break }
+            if end.exists {
+                let frame = end.frame
+                if frame.minY >= viewport.minY && frame.maxY <= viewport.maxY + 1 { break }
+            }
             scroll.swipeUp(velocity: XCUIGestureVelocity(rawValue: 5000))
         }
         XCTAssertTrue(end.isHittable, "the full disclaimer must be scrolled to its end")

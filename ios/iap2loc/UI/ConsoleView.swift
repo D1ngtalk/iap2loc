@@ -198,7 +198,7 @@ struct ConsoleView: View {
     private var map: some View {
         MapPicker(
             target: model.mapDatum.map(displayedTarget),
-            route: model.targetSelected && model.draft.mode == .path ? model.route.map { model.mapDatum.map($0.point) } : [],
+            route: model.targetSelected && model.draft.mode == .path ? model.mapRouteCoordinates : [],
             mode: model.draft.mode,
             style: mapStyle,
             drawing: drawing && !model.routeEditingLocked,
@@ -379,7 +379,7 @@ struct ConsoleView: View {
 
     private var mapStyleButton: some View {
         circleButton("map", label: L10n.text("地图样式：\(mapStyle.title)"), identifier: "console.mapStyle") { showMapStyles.toggle() }
-            .mapChromeRegion(.mapStyle, touches: mapTouchRegions)
+            .mapChromeRegion(.mapStyle, touches: mapTouchRegions, tracksFrame: showMapStyles)
     }
 
     private var menuRect: CGRect {
@@ -423,11 +423,17 @@ private struct MapChromePreference: PreferenceKey {
 }
 
 private extension View {
-    func mapChromeRegion(_ region: MapChromeRegion, touches: MapTouchRegions) -> some View {
+    func mapChromeRegion(_ region: MapChromeRegion, touches: MapTouchRegions, tracksFrame: Bool = true) -> some View {
         background(GeometryReader { geometry in
-            MapTouchRegion(regions: touches)
-                .preference(key: MapChromePreference.self, value: [region: geometry.frame(in: .global)])
-                .allowsHitTesting(false)
+            // Moving panels use live UIKit bounds for hit testing. Publishing their frame on
+            // every drag would invalidate the entire console (including MapKit) every frame.
+            if tracksFrame && (region == .header || region == .mapStyle || region == .mapMenu) {
+                MapTouchRegion(regions: touches)
+                    .preference(key: MapChromePreference.self, value: [region: geometry.frame(in: .global)])
+                    .allowsHitTesting(false)
+            } else {
+                MapTouchRegion(regions: touches).allowsHitTesting(false)
+            }
         })
     }
 }

@@ -1,8 +1,53 @@
 import XCTest
+import Combine
 @testable import iap2loc
 
 /// Proves the test bundle is hosted by the app and can reach its symbols.
 final class SmokeTests: XCTestCase {
+    @MainActor
+    func testIdleRefreshDoesNotRepublishUnchangedSnapshots() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(documentsDirectory: directory, startServices: false)
+        model.refresh()
+        var targetUpdates = 0, sessionUpdates = 0
+        let target = model.$target.dropFirst().sink { _ in targetUpdates += 1 }
+        let sessions = model.$sessions.dropFirst().sink { _ in sessionUpdates += 1 }
+        for _ in 0..<10 { model.refresh() }
+        XCTAssertEqual(targetUpdates, 0)
+        XCTAssertEqual(sessionUpdates, 0)
+        model.manager.target.apply(TargetUpdate(latitude: 32, longitude: 122))
+        model.refresh()
+        XCTAssertEqual(model.target.latitude, 32)
+        XCTAssertEqual(targetUpdates, 1, "real changes must still reach the UI immediately")
+        withExtendedLifetime([target, sessions]) {}
+    }
+
+    @MainActor
+    func testProjectedRouteRefreshesAfterEdits() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(documentsDirectory: directory, startServices: false)
+        model.route = [RouteVertex(GeoPoint(31, 121)), RouteVertex(GeoPoint(32, 122))]
+        XCTAssertEqual(model.mapRouteCoordinates.count, 2)
+        XCTAssertEqual(model.mapRouteCoordinates[1].latitude, 32)
+        model.route[1] = RouteVertex(GeoPoint(33, 123))
+        XCTAssertEqual(model.mapRouteCoordinates[1].latitude, 33)
+        model.route.removeAll()
+        XCTAssertTrue(model.mapRouteCoordinates.isEmpty)
+    }
+
+    func testLazyDisclaimerRequiresItsRealEndMarkerToBeVisible() {
+        let viewport = CGRect(x: 0, y: 100, width: 390, height: 600)
+        XCTAssertFalse(DisclaimerReadingProgress.endMarkerIsVisible(.zero, in: viewport))
+        XCTAssertFalse(DisclaimerReadingProgress.endMarkerIsVisible(
+            CGRect(x: 20, y: 690, width: 200, height: 20), in: viewport))
+        XCTAssertTrue(DisclaimerReadingProgress.endMarkerIsVisible(
+            CGRect(x: 20, y: 680, width: 200, height: 20), in: viewport))
+    }
+
     func testLanguageResolutionAndPersistence() throws {
         let suite = "iap2loc.language.tests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -37,6 +82,8 @@ final class SmokeTests: XCTestCase {
         // Bundle.main is the host app, so this also proves the test bundle runs inside it.
         XCTAssertEqual(Bundle.main.bundleIdentifier, "io.github.d1ngtalk.iap2loc")
         XCTAssertNotNil(Bundle(for: AppModel.self))
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CADisableMinimumFrameDurationOnPhone") as? Bool, true,
+                       "the installed app must opt in to faster ProMotion frame pacing")
     }
 
     /// ios-iap2-virtual-endpoint.md §13.2: the detect marker may be exchanged only once. The app's

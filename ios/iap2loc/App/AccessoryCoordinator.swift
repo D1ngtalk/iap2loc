@@ -230,12 +230,13 @@ final class AccessoryCoordinator: ObservableObject {
             if cancelScheduledRetry != nil { generation = UUID() }
             cancelRetry()
             if snapshots.first?.subscribed == true {
-                retryCount = 0
-                diagnostic = nil
-                location = .running
+                if retryCount != 0 { retryCount = 0 }
+                if diagnostic != nil { diagnostic = nil }
+                if location != .running { location = .running }
             } else {
-                location = .preparing
-                diagnostic = L10n.text("配件已连接，等待系统订阅定位数据")
+                if location != .preparing { location = .preparing }
+                let message = L10n.text("配件已连接，等待系统订阅定位数据")
+                if diagnostic != message { diagnostic = message }
             }
         case let .failed(message):
             if snapshots.first?.authenticationFailed == true || snapshots.first?.identification == .rejected ||
@@ -246,7 +247,7 @@ final class AccessoryCoordinator: ObservableObject {
             }
         case let .unavailable(message): fail(message, unavailable: true)
         case .connecting:
-            location = .preparing
+            if location != .preparing { location = .preparing }
         case .idle:
             scheduleRetry(after: L10n.text("虚拟配件连接已结束"))
         }
