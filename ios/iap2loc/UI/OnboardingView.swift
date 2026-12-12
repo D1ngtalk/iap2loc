@@ -13,7 +13,8 @@ struct OnboardingView: View {
     @State private var showDisclaimer = false
     @State private var hasReadDisclaimer = false
     @State private var showReadWarning = false
-    private let total = 5
+    @State private var presentedRequiredDisclaimer = false
+    private let total = 6
 
     var body: some View {
         NavigationStack {
@@ -23,7 +24,8 @@ struct OnboardingView: View {
                     identityPage.tag(1)
                     pointPage.tag(2)
                     pathPage.tag(3)
-                    devicePage.tag(4)
+                    statusPage.tag(4)
+                    devicePage.tag(5)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 footer
@@ -62,6 +64,10 @@ struct OnboardingView: View {
         .onAppear {
             syncDisclaimerRead()
             accepted = hasReadDisclaimer && model.settings.disclaimerAccepted
+            if !hasReadDisclaimer && !presentedRequiredDisclaimer {
+                presentedRequiredDisclaimer = true
+                showDisclaimer = true
+            }
         }
         .sheet(isPresented: $showDisclaimer, onDismiss: syncDisclaimerRead) {
             DisclaimerView {
@@ -137,16 +143,19 @@ struct OnboardingView: View {
         }
     }
 
+    private var statusPage: some View {
+        pageScaffold(title: L10n.text("认识定位状态"), subtitle: L10n.text("了解四种定位状态，确认系统是否采用配件提供的位置。")) {
+            ForEach(LocationStatus.allCases, id: \.self) { status in
+                bullet(status.title, detail: statusExplanation(status), symbol: status.symbol)
+            }
+        }
+    }
+
     private var devicePage: some View {
         pageScaffold(title: L10n.text("让 iPhone 采信定位"), subtitle: L10n.text("导入有效身份后，选择目标并点击「启动定位」，再确认左上角的定位状态。")) {
             step(1, L10n.text("允许访问定位"), L10n.text("点击「开始使用」后允许定位访问，以查看系统位置并确认定位结果。"))
             step(2, L10n.text("选择目标并启动"), L10n.text("配件会自动连接。点击定位状态可查看连接详情；地图上的系统蓝点用于对照定位。"))
             step(3, L10n.text("如果系统仍显示原位置"), L10n.text("可尝试关闭 Wi-Fi、蜂窝数据和定位服务，等待约十秒，再只打开定位服务并查看系统地图。定位稳定后恢复网络；仍未更新时可重启 iPhone 后再试。"))
-            Divider().padding(.vertical, 4)
-            Text(L10n.text("认识定位状态")).font(.headline)
-            ForEach(LocationStatus.allCases, id: \.self) { status in
-                bullet(status.title, detail: statusExplanation(status), symbol: status.symbol)
-            }
         }
     }
 
@@ -163,25 +172,16 @@ struct OnboardingView: View {
         VStack(spacing: 12) {
             if page == 0 {
                 HStack(spacing: 8) {
-                    HStack(spacing: 0) {
-                        Text(L10n.text("我已阅读并知悉"))
+                    HStack(spacing: 4) {
+                        Text(L10n.text("点击下一步，即表示您已阅读并知悉"))
                         Button(L10n.text("免责声明")) { showDisclaimer = true }
                             .buttonStyle(.plain).foregroundStyle(AppTheme.accent)
+                            .fixedSize()
                             .padding(.vertical, 12)
                             .accessibilityIdentifier("onboarding.disclaimer")
                             .accessibilityValue(hasReadDisclaimer ? L10n.text("已阅读") : L10n.text("未读完"))
                     }
                     .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    Toggle(L10n.text("我已阅读并知悉免责声明"), isOn: $accepted)
-                        .labelsHidden().fixedSize()
-                        .accessibilityIdentifier("onboarding.consent")
-                        .onChange(of: accepted) { value in
-                            if value && !hasReadDisclaimer {
-                                accepted = false
-                                showReadWarning = true
-                            } else { model.settings.disclaimerAccepted = value }
-                        }
                 }
                 .font(.footnote)
             }
@@ -192,18 +192,18 @@ struct OnboardingView: View {
             }
             Button {
                 guard hasReadDisclaimer else { showReadWarning = true; return }
-                guard accepted else { page = 0; model.showToast(L10n.text("请勾选已阅读免责声明")); return }
+                accepted = true
+                model.settings.disclaimerAccepted = true
                 if page == total - 1 {
                     onFinish()
                     if model.reporter.status == .notDetermined { model.reporter.requestPermission() }
                 } else { withAnimation { page += 1 } }
             } label: {
                 Text(page == total - 1 ? L10n.text("开始使用") : L10n.text("下一步"))
-                    .foregroundStyle(page == 0 && (!hasReadDisclaimer || !accepted) ? AppTheme.secondary : AppTheme.onAccent)
+                    .foregroundStyle(AppTheme.onAccent)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(page == 0 && (!hasReadDisclaimer || !accepted))
             .accessibilityIdentifier("onboarding.next")
         }
         .controlSize(.large).buttonBorderShape(.automatic)

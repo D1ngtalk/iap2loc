@@ -2,6 +2,56 @@ import XCTest
 
 /// Default CI checks only startup and the three main destinations; detailed cases require debug.
 final class LaunchSmokeTests: XCTestCase {
+    func testAAOnboardingDisclaimerAndStatusPage() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["-onboardingDone", "NO", "-AppleLanguages", "(en)",
+                               "-AppleLocale", "en_US", "-appLanguage", "en"]
+        app.launch()
+        let done = app.buttons["disclaimer.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 15), "unread disclaimer must open automatically")
+        done.tap()
+        XCTAssertFalse(app.switches["onboarding.consent"].exists)
+        let next = app.buttons["onboarding.next"]
+        XCTAssertTrue(next.isEnabled)
+        next.tap()
+        let warning = app.alerts["Please read the entire disclaimer"]
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        warning.buttons.firstMatch.tap()
+        app.buttons["onboarding.disclaimer"].tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        let scroll = app.scrollViews["disclaimer.scroll"]
+        let end = app.staticTexts["disclaimer.end"]
+        let viewport = scroll.frame
+        for _ in 0..<24 {
+            let frame = end.frame
+            if frame.minY >= viewport.minY && frame.maxY <= viewport.maxY + 1 { break }
+            scroll.swipeUp(velocity: XCUIGestureVelocity(rawValue: 5000))
+        }
+        XCTAssertTrue(end.isHittable)
+        let read = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Read"), object: done)
+        XCTAssertEqual(XCTWaiter.wait(for: [read], timeout: 5), .completed)
+        done.tap()
+        let welcome = XCTAttachment(screenshot: app.screenshot())
+        welcome.name = "onboarding-next-disclaimer-english"
+        welcome.lifetime = .keepAlways
+        add(welcome)
+        for number in 1...4 {
+            XCTAssertTrue(app.navigationBars["Getting Started \(number)/6"].waitForExistence(timeout: 5))
+            next.tap()
+        }
+        XCTAssertTrue(app.navigationBars["Getting Started 5/6"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Understand Location Status"].exists)
+        let status = XCTAttachment(screenshot: app.screenshot())
+        status.name = "onboarding-location-status-page"
+        status.lifetime = .keepAlways
+        add(status)
+        next.tap()
+        XCTAssertTrue(app.navigationBars["Getting Started 6/6"].waitForExistence(timeout: 5))
+        XCTAssertTrue(next.label.contains("Get Started"))
+    }
+
     func testAppLaunchAndMainDestinations() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
