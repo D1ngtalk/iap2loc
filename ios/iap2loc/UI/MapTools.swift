@@ -8,6 +8,7 @@ extension View {
 }
 
 struct MapStyleOptions: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     let selection: ConsoleMapStyle
     var onSelect: (ConsoleMapStyle) -> Void
     var body: some View {
@@ -25,6 +26,7 @@ struct MapStyleOptions: View {
                 }
                 .buttonStyle(.plain).accessibilityIdentifier("mapStyle.option.\(style.rawValue)")
             }
+            .id(appLanguage.code)
         }
         .padding(.vertical, 9)
         .liquidGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))

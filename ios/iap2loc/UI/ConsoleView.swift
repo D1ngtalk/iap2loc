@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// Map-first console: the map is the page, the status capsule and search float above it, and every
 /// action lives in the bottom control panel. No brand banner, no accessory registration controls.
 struct ConsoleView: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     @EnvironmentObject private var model: AppModel
     @Binding var tab: Int
 
@@ -36,7 +37,7 @@ struct ConsoleView: View {
             if showMapStyles {
                 Color.clear.contentShape(Rectangle()).ignoresSafeArea()
                     .onTapGesture { showMapStyles = false }
-                    .accessibilityLabel("关闭地图样式菜单")
+                    .accessibilityLabel(L10n.text("关闭地图样式菜单"))
             }
 
             GeometryReader { geometry in
@@ -84,7 +85,7 @@ struct ConsoleView: View {
                       MapStyleOptions(selection: mapStyle) { style in
                           mapStyle = style
                           showMapStyles = false
-                          model.showToast("已切换为\(style.title)地图")
+                          model.showToast(L10n.text("已切换为\(style.title)地图"))
                       }
                       .frame(width: 220).fixedSize(horizontal: false, vertical: true)
                       .mapChromeRegion(.mapMenu, touches: mapTouchRegions)
@@ -117,15 +118,15 @@ struct ConsoleView: View {
             case let .failure(error): model.showToast(error.localizedDescription)
             }
         }
-        .alert(model.draft.mode == .path ? "收藏当前轨迹" : "收藏当前坐标", isPresented: $showFavoritePrompt) {
-            TextField("名称", text: $favoriteName)
-            Button("取消", role: .cancel) {}
-            Button("保存") {
+        .alert(model.draft.mode == .path ? L10n.text("收藏当前轨迹") : L10n.text("收藏当前坐标"), isPresented: $showFavoritePrompt) {
+            TextField(L10n.text("名称"), text: $favoriteName)
+            Button(L10n.text("取消"), role: .cancel) {}
+            Button(L10n.text("保存")) {
                 model.addFavorite(name: favoriteName)
                 favoriteName = ""
             }
         } message: {
-            Text(model.draft.mode == .path ? "保存全部 \(model.route.count) 个路径点及回放设置" : displayedTarget.coordinateText)
+            Text(model.draft.mode == .path ? L10n.text("保存全部 \(model.route.count) 个路径点及回放设置") : displayedTarget.coordinateText)
         }
         .onChange(of: model.draft.mode) { mode in
             drawing = false
@@ -168,8 +169,8 @@ struct ConsoleView: View {
             if value.translation.width < -25 { setLandscapePanel(true) }
             else if value.translation.width > 25 { setLandscapePanel(false) }
         })
-        .accessibilityLabel(landscapePanelVisible ? "隐藏控制台" : "显示控制台")
-        .accessibilityHint("从右侧向左滑呼出控制台，向右滑收起")
+        .accessibilityLabel(landscapePanelVisible ? L10n.text("隐藏控制台") : L10n.text("显示控制台"))
+        .accessibilityHint(L10n.text("从右侧向左滑呼出控制台，向右滑收起"))
         .accessibilityIdentifier("console.panel.drawer")
         .mapChromeRegion(.drawer, touches: mapTouchRegions)
     }
@@ -197,7 +198,7 @@ struct ConsoleView: View {
     private var map: some View {
         MapPicker(
             target: model.mapDatum.map(displayedTarget),
-            route: model.targetSelected && model.draft.mode == .path ? model.route.map { model.mapDatum.map($0.point) } : [],
+            route: model.targetSelected && model.draft.mode == .path ? model.mapRouteCoordinates : [],
             mode: model.draft.mode,
             style: mapStyle,
             drawing: drawing && !model.routeEditingLocked,
@@ -232,7 +233,7 @@ struct ConsoleView: View {
                 }
                 if nearestDistance < 500 {
                     model.removeRoutePoint(at: nearest)
-                    model.showToast("已删除第 \(nearest + 1) 个路径点")
+                    model.showToast(L10n.text("已删除第 \(nearest + 1) 个路径点"))
                 }
             }
         )
@@ -249,17 +250,17 @@ struct ConsoleView: View {
                     Spacer(minLength: 8)
                     if model.draft.mode == .path {
                         Group {
-                        circleButton(drawing ? "checkmark" : "pencil.tip", label: drawing ? "结束手绘" : "手绘路径", identifier: "console.route.draw") {
-                            guard !model.routeEditingLocked else { model.showToast("请停止定位后再修改路径"); return }
+                        circleButton(drawing ? "checkmark" : "pencil.tip", label: drawing ? L10n.text("结束手绘") : L10n.text("手绘路径"), identifier: "console.route.draw") {
+                            guard !model.routeEditingLocked else { model.showToast(L10n.text("请停止定位后再修改路径")); return }
                             drawing.toggle()
-                            if drawing { panelSize = .minimum; model.showToast("拖动地图绘制路径，再次点击手绘按钮退出") }
+                            if drawing { panelSize = .minimum; model.showToast(L10n.text("拖动地图绘制路径，再次点击手绘按钮退出")) }
                         }
-                        circleButton("arrow.uturn.backward", label: "撤销上一次路径操作", identifier: "console.route.undo") { model.undoRoutePoint() }
-                            .accessibilityValue("\(model.routeUndoCount) 步可撤销")
+                        circleButton("arrow.uturn.backward", label: L10n.text("撤销上一次路径操作"), identifier: "console.route.undo") { model.undoRoutePoint() }
+                            .accessibilityValue(L10n.text("\(model.routeUndoCount) 步可撤销"))
 
-                        circleButton("point.topleft.down.curvedto.point.bottomright.up", label: model.fittingRoute ? "正在贴合路网" : "贴合路网", identifier: "console.route.fit") { model.fitRouteToRoads() }
+                        circleButton("point.topleft.down.curvedto.point.bottomright.up", label: model.fittingRoute ? L10n.text("正在贴合路网") : L10n.text("贴合路网"), identifier: "console.route.fit") { model.fitRouteToRoads() }
                             .disabled(model.fittingRoute)
-                        circleButton("trash", label: "清除路径", identifier: "console.route.clear") { model.clearRoute() }
+                        circleButton("trash", label: L10n.text("清除路径"), identifier: "console.route.clear") { model.clearRoute() }
                         }
 
                     }
@@ -280,6 +281,8 @@ struct ConsoleView: View {
                 Text(model.locationStatus.title)
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(AppTheme.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 if model.locationState == .preparing || model.locationState == .stopping {
                     ProgressView()
                         .controlSize(.mini)
@@ -298,8 +301,8 @@ struct ConsoleView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("console.status")
-        .accessibilityLabel("定位状态：\(model.locationStatus.title)")
-        .buttonHint("查看定位状态、连接与诊断") { model.showToast($0) }
+        .accessibilityLabel(L10n.text("定位状态：\(model.locationStatus.title)"))
+        .buttonHint(L10n.text("查看定位状态、连接与诊断")) { model.showToast($0) }
     }
 
     private var statusColor: Color {
@@ -320,7 +323,7 @@ struct ConsoleView: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(AppTheme.secondary)
-                    Text("搜索地点或输入经纬度")
+                    Text(L10n.text("搜索地点或输入经纬度"))
                         .font(.subheadline)
                         .foregroundStyle(AppTheme.secondary)
                         .lineLimit(1)
@@ -334,11 +337,11 @@ struct ConsoleView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("console.search")
-            .accessibilityLabel("搜索地点或输入经纬度")
-            .buttonHint("搜索地点、输入坐标或选择收藏") { model.showToast($0) }
+            .accessibilityLabel(L10n.text("搜索地点或输入经纬度"))
+            .buttonHint(L10n.text("搜索地点、输入坐标或选择收藏")) { model.showToast($0) }
 
             if model.targetSelected {
-                circleButton("xmark", label: "清除目标位置", identifier: "console.search.clear") {
+                circleButton("xmark", label: L10n.text("清除目标位置"), identifier: "console.search.clear") {
                     model.clearTarget()
                 }.disabled(model.routeEditingLocked)
             }
@@ -375,8 +378,8 @@ struct ConsoleView: View {
     }
 
     private var mapStyleButton: some View {
-        circleButton("map", label: "地图样式：\(mapStyle.title)", identifier: "console.mapStyle") { showMapStyles.toggle() }
-            .mapChromeRegion(.mapStyle, touches: mapTouchRegions)
+        circleButton("map", label: L10n.text("地图样式：\(mapStyle.title)"), identifier: "console.mapStyle") { showMapStyles.toggle() }
+            .mapChromeRegion(.mapStyle, touches: mapTouchRegions, tracksFrame: showMapStyles)
     }
 
     private var menuRect: CGRect {
@@ -390,7 +393,7 @@ struct ConsoleView: View {
     }
 
     private var targetButton: some View {
-        circleButton("scope", label: "回到目标位置", identifier: "console.recenter") { model.recenterOnTarget() }
+        circleButton("scope", label: L10n.text("回到目标位置"), identifier: "console.recenter") { model.recenterOnTarget() }
     }
 
     private var deviceButton: some View {
@@ -399,13 +402,13 @@ struct ConsoleView: View {
             .frame(width: 44, height: 44).contentShape(Circle())
             .liquidGlass(in: Circle(), interactive: true)
             .gesture(LongPressGesture(minimumDuration: 0.55).onEnded { _ in
-                model.showToast("轻点回中，双击使用当前位置")
+                model.showToast(L10n.text("轻点回中，双击使用当前位置"))
             }.exclusively(before: TapGesture(count: 2).onEnded { model.useDeviceLocation() }
                 .exclusively(before: TapGesture().onEnded { model.recenterOnDeviceLocation() })))
             .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-            .accessibilityLabel("回到系统定位").accessibilityHint("轻点回中，双击使用当前位置")
+            .accessibilityLabel(L10n.text("回到系统定位")).accessibilityHint(L10n.text("轻点回中，双击使用当前位置"))
             .accessibilityAction { model.recenterOnDeviceLocation() }
-            .accessibilityAction(named: Text("使用当前位置")) { model.useDeviceLocation() }
+            .accessibilityAction(named: Text(L10n.text("使用当前位置"))) { model.useDeviceLocation() }
             .accessibilityIdentifier("console.device")
     }
 }
@@ -420,11 +423,17 @@ private struct MapChromePreference: PreferenceKey {
 }
 
 private extension View {
-    func mapChromeRegion(_ region: MapChromeRegion, touches: MapTouchRegions) -> some View {
+    func mapChromeRegion(_ region: MapChromeRegion, touches: MapTouchRegions, tracksFrame: Bool = true) -> some View {
         background(GeometryReader { geometry in
-            MapTouchRegion(regions: touches)
-                .preference(key: MapChromePreference.self, value: [region: geometry.frame(in: .global)])
-                .allowsHitTesting(false)
+            // Moving panels use live UIKit bounds for hit testing. Publishing their frame on
+            // every drag would invalidate the entire console (including MapKit) every frame.
+            if tracksFrame && (region == .header || region == .mapStyle || region == .mapMenu) {
+                MapTouchRegion(regions: touches)
+                    .preference(key: MapChromePreference.self, value: [region: geometry.frame(in: .global)])
+                    .allowsHitTesting(false)
+            } else {
+                MapTouchRegion(regions: touches).allowsHitTesting(false)
+            }
         })
     }
 }

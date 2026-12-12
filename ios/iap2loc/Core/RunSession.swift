@@ -13,14 +13,14 @@ enum SessionStage: String {
 
     var text: String {
         switch self {
-        case .connecting: return "连接中"
-        case .link: return "链路协商"
-        case .identifying: return "识别中"
-        case .authenticating: return "认证中"
-        case .waitingSubscription: return "等待订阅"
-        case .streaming: return "推流中"
-        case .failed: return "失败"
-        case .stopped: return "已停止"
+        case .connecting: return L10n.text("连接中")
+        case .link: return L10n.text("链路协商")
+        case .identifying: return L10n.text("识别中")
+        case .authenticating: return L10n.text("认证中")
+        case .waitingSubscription: return L10n.text("等待订阅")
+        case .streaming: return L10n.text("推流中")
+        case .failed: return L10n.text("失败")
+        case .stopped: return L10n.text("已停止")
         }
     }
 }
@@ -109,9 +109,9 @@ final class RunSession {
             let resolved = try IdentitySource.resolve(request.identityDirectory)
             let signer = resolved.signer
             if signer == nil {
-                Log.warn("[\(label)] 未配置身份：链路与识别可用，认证不会通过")
+                Log.warn(L10n.text("[\(label)] 未配置身份：链路与识别可用，认证不会通过"))
             } else {
-                Log.info("[\(label)] 身份：\(resolved.description)，证书 \(signer?.certificate.count ?? 0) 字节")
+                Log.info(L10n.text("[\(label)] 身份：\(resolved.description)，证书 \(signer?.certificate.count ?? 0) 字节"))
             }
 
             guard let factory = request.makeTransport else {
@@ -121,7 +121,7 @@ final class RunSession {
 
             let identity = request.profile.toIdentity()
             if let component = request.transportComponent, case let .bluetooth(adapter) = component {
-                Log.warn("[\(label)] 蓝牙地址已改写为 \(adapter.hex(separator: ":"))（实验项）")
+                Log.warn(L10n.text("[\(label)] 蓝牙地址已改写为 \(adapter.hex(separator: ":"))（实验项）"))
             }
 
             let newLink = Iap2Link(transport: opened!, initiate: true, role: "accessory-\(id)")
@@ -140,7 +140,7 @@ final class RunSession {
                 self.error = reason
                 self.running = false
                 self.gate.unlock()
-                Log.error("[\(self.label)] 链路中断：\(reason)")
+                Log.error(L10n.text("[\(self.label)] 链路中断：\(reason)"))
             }
 
             gate.lock()
@@ -159,14 +159,14 @@ final class RunSession {
             gate.unlock()
 
             newLink.start()
-            Log.ok("[\(label)] 已启动：\(opened?.describe ?? "虚拟配件")，配件身份 \(identity.serial)")
+            Log.ok(L10n.text("[\(label)] 已启动：\(opened?.describe ?? L10n.text("虚拟配件"))，配件身份 \(identity.serial)"))
         } catch {
             let message = error.localizedDescription
             gate.lock()
             self.error = message
             connecting = false
             gate.unlock()
-            Log.error("[\(label)] 启动失败：\(message)")
+            Log.error(L10n.text("[\(label)] 启动失败：\(message)"))
             opened?.close()
             dispose()
         }
@@ -192,7 +192,7 @@ final class RunSession {
         Thread.sleep(forTimeInterval: 0.05)
 
         close()
-        Log.info("[\(label)] 已停止")
+        Log.info(L10n.text("[\(label)] 已停止"))
     }
 
     func close() {
@@ -228,7 +228,7 @@ enum SessionError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noTransport: return "没有可用的传输层：虚拟配件端点未创建"
+        case .noTransport: return L10n.text("没有可用的传输层：虚拟配件端点未创建")
         }
     }
 }

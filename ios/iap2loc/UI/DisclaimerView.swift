@@ -4,49 +4,51 @@ import UIKit
 
 /// The supplied document is bundled verbatim and remains readable without a network connection.
 enum DisclaimerDocument {
-    static var revision: String {
+    static let revision: String = {
         SHA256.hash(data: Data((text ?? "").replacingOccurrences(of: "\r\n", with: "\n").utf8))
             .map { String(format: "%02x", $0) }.joined()
-    }
-    static var text: String? {
+    }()
+    static let text: String? = {
         guard let url = Bundle.main.url(forResource: "disclaimer", withExtension: "md") else { return nil }
         return try? String(contentsOf: url, encoding: .utf8)
-    }
+    }()
+    static let paragraphs = text?.replacingOccurrences(of: "\r\n", with: "\n")
+        .components(separatedBy: "\n\n").filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
 struct DisclaimerView: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     @Environment(\.dismiss) private var dismiss
     var onReadComplete: () -> Void = {}
     @State private var recordedRead = false
-    private let paragraphs = DisclaimerDocument.text?.replacingOccurrences(of: "\r\n", with: "\n")
-        .components(separatedBy: "\n\n").filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private let paragraphs = DisclaimerDocument.paragraphs
 
     var body: some View {
         NavigationStack {
               ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                LazyVStack(alignment: .leading, spacing: 16) {
                     if let paragraphs {
                         ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, paragraph in
                             block(paragraph)
                         }
-                        Text("已阅读至末尾").font(.footnote).foregroundStyle(AppTheme.secondary)
+                        Text(L10n.text("已阅读至末尾")).font(.footnote).foregroundStyle(AppTheme.secondary)
                             .accessibilityIdentifier("disclaimer.end")
+                            .background(DisclaimerScrollObserver { recordReading() })
                     } else {
-                        Text("无法读取免责声明，请重新安装完整的应用。").foregroundStyle(AppTheme.error)
+                        Text(L10n.text("无法读取免责声明，请重新安装完整的应用。")).foregroundStyle(AppTheme.error)
                     }
                 }
                 .frame(maxWidth: 720, alignment: .leading).padding(20)
                 .frame(maxWidth: .infinity)
                 .textSelection(.enabled)
-                .background(DisclaimerScrollObserver { recordReading() })
               }
               .accessibilityIdentifier("disclaimer.scroll")
             .background(AppTheme.background)
-            .navigationTitle("免责声明").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(L10n.text("免责声明")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { dismiss() }.accessibilityIdentifier("disclaimer.done")
-                        .accessibilityValue(recordedRead ? "已阅读" : "未读完")
+                    Button(L10n.text("完成")) { dismiss() }.accessibilityIdentifier("disclaimer.done")
+                        .accessibilityValue(recordedRead ? L10n.text("已阅读") : L10n.text("未读完"))
                 }
             }
         }
@@ -92,18 +94,18 @@ struct DisclaimerView: View {
 }
 
 enum DisclaimerReadingProgress {
-    static func reachedEnd(contentHeight: CGFloat, offsetY: CGFloat,
-                           viewportHeight: CGFloat, bottomInset: CGFloat) -> Bool {
-        guard contentHeight.isFinite, offsetY.isFinite, viewportHeight.isFinite,
-              bottomInset.isFinite, contentHeight > 0, viewportHeight > 0 else { return false }
-        // The entire end marker must be visible; the 20 pt of trailing padding needn't be read.
-        return offsetY + viewportHeight - bottomInset >= contentHeight - 20 - 2
+    static func endMarkerIsVisible(_ marker: CGRect, in viewport: CGRect) -> Bool {
+        guard !marker.isEmpty, !viewport.isEmpty,
+              marker.minY.isFinite, marker.maxY.isFinite,
+              viewport.minY.isFinite, viewport.maxY.isFinite else { return false }
+        return marker.minY >= viewport.minY - 2 && marker.maxY <= viewport.maxY + 2
     }
 }
 
-/// Read the real scroll geometry, including safe-area insets, after layout has settled.
-/// Eager paragraph layout prevents a lazy stack's estimated height from marking an early end.
+/// Observe the actual end marker rather than the lazy stack's estimated content height.
+/// Only fully displaying this marker records reading, including after rotation or text resizing.
 private struct DisclaimerScrollObserver: UIViewRepresentable {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     var onReadComplete: () -> Void
     func makeUIView(context: Context) -> ObserverView { ObserverView(frame: .zero) }
     func updateUIView(_ view: ObserverView, context: Context) {
@@ -150,11 +152,10 @@ private struct DisclaimerScrollObserver: UIViewRepresentable {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.checkPending = false
-                guard let scroll = self.scroll, scroll.window != nil, self.bounds.height > 0,
-                      scroll.contentSize.height >= self.bounds.height - 2,
-                      DisclaimerReadingProgress.reachedEnd(contentHeight: scroll.contentSize.height,
-                          offsetY: scroll.contentOffset.y, viewportHeight: scroll.bounds.height,
-                          bottomInset: scroll.adjustedContentInset.bottom) else { return }
+                guard let scroll = self.scroll, scroll.window != nil else { return }
+                let viewport = scroll.bounds.inset(by: scroll.adjustedContentInset)
+                let marker = self.convert(self.bounds, to: scroll)
+                guard DisclaimerReadingProgress.endMarkerIsVisible(marker, in: viewport) else { return }
                 self.reported = true
                 self.onReadComplete?()
             }

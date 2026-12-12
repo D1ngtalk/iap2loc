@@ -53,15 +53,15 @@ final class IdentityStore: ObservableObject, IdentityProvider {
     var warning: String? {
         if usingProvisioned { return provisioned?.warning }
         if let missingFile {
-            return "自定义 MFi 身份尚未完整导入，还需要 \(missingFile)。当前仍可连接和识别，但认证不会通过。"
+            return L10n.text("自定义 MFi 身份尚未完整导入，还需要 \(missingFile)。当前仍可连接和识别，但认证不会通过。")
         }
         if isComplete {
             if let report, report.keyMatchesCertificate == false {
-                return "私钥与证书不匹配：认证会失败，请重新导入配套的 identity.pk8 与 certificate.p7b。"
+                return L10n.text("私钥与证书不匹配：认证会失败，请重新导入配套的 identity.pk8 与 certificate.p7b。")
             }
             return nil
         }
-        return "尚未导入 MFi 身份（identity.pk8 与 certificate.p7b）：可以创建虚拟配件并完成识别，但认证不会通过，iPhone 不会采用这里发送的定位。"
+        return L10n.text("尚未导入 MFi 身份（identity.pk8 与 certificate.p7b）：可以创建虚拟配件并完成识别，但认证不会通过，iPhone 不会采用这里发送的定位。")
     }
 
     func prime() {
@@ -97,11 +97,11 @@ final class IdentityStore: ObservableObject, IdentityProvider {
         if let directory, !directory.isEmpty {
             let url = URL(fileURLWithPath: directory)
             if !fileManager.fileExists(atPath: url.path), let provisioned { return try provisioned.resolve(nil) }
-            return ResolvedIdentity(signer: try MfiSigner.load(directory: url), description: "文件 \(url.path)")
+            return ResolvedIdentity(signer: try MfiSigner.load(directory: url), description: L10n.text("文件 \(url.path)"))
         }
         if !hasKey && !hasCertificate, let provisioned { return try provisioned.resolve(nil) }
-        guard isComplete else { return ResolvedIdentity(signer: nil, description: "无") }
-        return ResolvedIdentity(signer: try MfiSigner.load(directory: self.directory), description: "已导入的 MFi 身份")
+        guard isComplete else { return ResolvedIdentity(signer: nil, description: L10n.text("无")) }
+        return ResolvedIdentity(signer: try MfiSigner.load(directory: self.directory), description: L10n.text("已导入的 MFi 身份"))
     }
 
     @discardableResult
@@ -118,12 +118,12 @@ final class IdentityStore: ObservableObject, IdentityProvider {
             do {
                 let data = try Data(contentsOf: url)
                 guard data.count <= IdentityStore.maxFileSize else {
-                    outcome.problems.append("\(url.lastPathComponent)：文件过大，不像是密钥或证书")
+                    outcome.problems.append(L10n.text("\(url.lastPathComponent)：文件过大，不像是密钥或证书"))
                     continue
                 }
                 bytes = [UInt8](data)
             } catch {
-                outcome.problems.append("\(url.lastPathComponent)：无法读取（\(error.localizedDescription)）")
+                outcome.problems.append(L10n.text("\(url.lastPathComponent)：无法读取（\(error.localizedDescription)）"))
                 continue
             }
 
@@ -141,7 +141,7 @@ final class IdentityStore: ObservableObject, IdentityProvider {
                 outcome.certificateImported = true
             }
         } catch {
-            outcome.problems.append("保存失败：\(error.localizedDescription)")
+            outcome.problems.append(L10n.text("保存失败：\(error.localizedDescription)"))
         }
 
         lastImport = outcome
@@ -160,11 +160,11 @@ final class IdentityStore: ObservableObject, IdentityProvider {
             return
         }
         if let text = String(bytes: bytes.prefix(80), encoding: .ascii), text.contains("EC PRIVATE KEY") {
-            problems.append("\(name)：这是 SEC1 格式（BEGIN EC PRIVATE KEY）的私钥，请先转换为 PKCS#8，例如 " +
+            problems.append(L10n.text("\(name)：这是 SEC1 格式（BEGIN EC PRIVATE KEY）的私钥，请先转换为 PKCS#8，例如 ") +
                             "openssl pkcs8 -topk8 -nocrypt -in key.pem -outform DER -out identity.pk8")
             return
         }
-        problems.append("\(name)：无法识别，需要 identity.pk8（私钥）或 certificate.p7b（证书链）；压缩包请先解压")
+        problems.append(L10n.text("\(name)：无法识别，需要 identity.pk8（私钥）或 certificate.p7b（证书链）；压缩包请先解压"))
     }
 
     private func write(_ bytes: Bytes, to url: URL) throws {

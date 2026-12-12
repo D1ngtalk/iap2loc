@@ -14,6 +14,7 @@ import MapKit
 }
 
 struct MapTouchRegion: UIViewRepresentable {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     let regions: MapTouchRegions
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
@@ -29,7 +30,7 @@ struct MapTouchRegion: UIViewRepresentable {
 enum ConsoleMapStyle: String, CaseIterable, Identifiable {
     case standard, satellite, hybrid
     var id: Self { self }
-    var title: String { switch self { case .standard: return "标准"; case .satellite: return "卫星"; case .hybrid: return "混合" } }
+    var title: String { switch self { case .standard: return L10n.text("标准"); case .satellite: return L10n.text("卫星"); case .hybrid: return L10n.text("混合") } }
     var configuration: MKMapConfiguration {
         switch self {
         case .standard: return MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
@@ -40,6 +41,7 @@ enum ConsoleMapStyle: String, CaseIterable, Identifiable {
 }
 
 struct MapPicker: UIViewRepresentable {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     @Environment(\.colorScheme) private var colorScheme
     var target: CLLocationCoordinate2D
     var route: [CLLocationCoordinate2D]
@@ -331,11 +333,11 @@ struct MapPicker: UIViewRepresentable {
                 visible = visible && min(abs(size.width), abs(size.height)) < TargetAnnotationView.diameter
             }
             let pins = mapView.annotations.filter { $0 is TargetAnnotation }
-            pins.forEach { ($0 as? TargetAnnotation)?.title = drawnMode == .path ? "路径起点" : "目标" }
+            pins.forEach { ($0 as? TargetAnnotation)?.title = drawnMode == .path ? L10n.text("路径起点") : L10n.text("目标") }
             if visible && pins.isEmpty {
                 let pin = TargetAnnotation()
                 pin.coordinate = target
-                pin.title = drawnMode == .path ? "路径起点" : "目标"
+                pin.title = drawnMode == .path ? L10n.text("路径起点") : L10n.text("目标")
                 mapView.addAnnotation(pin)
             } else if !visible && !pins.isEmpty {
                 mapView.removeAnnotations(pins)
@@ -347,16 +349,16 @@ struct MapPicker: UIViewRepresentable {
         private func updateMapAccessibility(on mapView: MKMapView) {
             let description: String
             if !drawnShowsTarget {
-                description = "未选择目标"
+                description = L10n.text("未选择目标")
             } else if drawnMode == .point, let radius = drawnOffsetRadius {
-                description = "\(mapView.annotations.contains { $0 is TargetAnnotation } ? "目标标记" : "随机偏移范围")，偏移半径 \(String(format: "%.1f", radius)) 米"
+                description = L10n.text("\(mapView.annotations.contains { $0 is TargetAnnotation } ? L10n.text("目标标记") : L10n.text("随机偏移范围"))，偏移半径 \(String(format: "%.1f", radius)) 米")
             } else {
-                description = drawnMode == .path ? "路径，\(drawnRoute.count) 个路径点" : "目标标记"
+                description = drawnMode == .path ? L10n.text("路径，\(drawnRoute.count) 个路径点") : L10n.text("目标标记")
             }
             let style: String
-            if mapView.preferredConfiguration is MKHybridMapConfiguration { style = "混合" }
-            else if mapView.preferredConfiguration is MKImageryMapConfiguration { style = "卫星" }
-            else { style = "标准" }
+            if mapView.preferredConfiguration is MKHybridMapConfiguration { style = L10n.text("混合") }
+            else if mapView.preferredConfiguration is MKImageryMapConfiguration { style = L10n.text("卫星") }
+            else { style = L10n.text("标准") }
             let value = "\(style)，\(description)"
             if mapView.accessibilityValue != value { mapView.accessibilityValue = value }
         }
@@ -481,7 +483,7 @@ struct MapPicker: UIViewRepresentable {
                 view.canShowCallout = false
                 view.isEnabled = false
                 view.accessibilityIdentifier = "console.reported.marker"
-                view.accessibilityLabel = "系统定位"
+                view.accessibilityLabel = L10n.text("系统定位")
                 let fix = (annotation as? MKUserLocation)?.location.flatMap { ReportedLocation($0) }
                 view.isHidden = !mapView.showsUserLocation || fix?.isVisible(at: Date()) != true
                 return view
@@ -492,7 +494,7 @@ struct MapPicker: UIViewRepresentable {
             view.annotation = annotation
             view.canShowCallout = false
             view.displayPriority = .required
-            view.accessibilityLabel = annotation.title ?? "目标位置"
+            view.accessibilityLabel = annotation.title ?? L10n.text("目标位置")
             view.accessibilityIdentifier = "console.target.marker"
             DispatchQueue.main.async { [weak self, weak mapView] in
                 if let mapView { self?.updateOverlap(on: mapView) }

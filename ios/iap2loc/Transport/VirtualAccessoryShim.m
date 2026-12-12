@@ -29,6 +29,21 @@
 static const char *kFrameworkPath =
     "/System/Library/PrivateFrameworks/CoreAccessories.framework/CoreAccessories";
 
+// Presentation only: match the app's language preference without changing endpoint behavior.
+static NSString *ACCText(NSString *key) {
+    NSString *code = [[NSUserDefaults standardUserDefaults] stringForKey:@"appLanguage"];
+    if (![code isEqualToString:@"en"] && ![code isEqualToString:@"zh-Hans"]) {
+        code = @"en";
+        for (NSString *language in [NSLocale preferredLanguages]) {
+            if ([language hasPrefix:@"zh"]) { code = @"zh-Hans"; break; }
+            if ([language hasPrefix:@"en"]) { break; }
+        }
+    }
+    NSString *path = [[NSBundle mainBundle] pathForResource:code ofType:@"lproj"];
+    NSBundle *bundle = path ? [NSBundle bundleWithPath:path] : [NSBundle mainBundle];
+    return [bundle localizedStringForKey:key value:key table:@"Localizable"];
+}
+
 static dispatch_once_t gLoadOnce;
 static void *gFramework = NULL;
 static Class gClientClass = Nil;
@@ -75,13 +90,13 @@ static void ACCLoadOnce(void) {
     }
     if (gFramework == NULL) {
         const char *reason = dlerror();
-        gLoadError = [NSString stringWithFormat:@"无法加载 CoreAccessories：%s", reason ?: "unknown"];
+        gLoadError = [NSString stringWithFormat:ACCText(@"无法加载 CoreAccessories：%s"), reason ?: "unknown"];
         return;
     }
 
     gClientClass = NSClassFromString(@"ACCTransportClient");
     if (gClientClass == Nil) {
-        gLoadError = @"CoreAccessories 中找不到 ACCTransportClient";
+        gLoadError = ACCText(@"CoreAccessories 中找不到 ACCTransportClient");
     }
 }
 
@@ -532,13 +547,13 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
                                NSTimeInterval probeTimeout,
                                NSError **error) {
     if (!ACCEndpointAvailable()) {
-        if (error) { *error = ACCError(1, ACCEndpointLoadError() ?: @"CoreAccessories 不可用"); }
+        if (error) { *error = ACCError(1, ACCEndpointLoadError() ?: ACCText(@"CoreAccessories 不可用")); }
         return NULL;
     }
 
     id client = ACCSharedClient();
     if (client == nil) {
-        if (error) { *error = ACCError(2, @"ACCTransportClient.sharedClient 不可用"); }
+        if (error) { *error = ACCError(2, ACCText(@"ACCTransportClient.sharedClient 不可用")); }
         return NULL;
     }
 
@@ -550,7 +565,7 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
                 ACCLog(@"ABI mismatch: %@ (%@, actual %@)", spec[@"name"], detail,
                        ACCEncodingSummary(client, spec[@"name"]));
                 if (error) {
-                    *error = ACCError(3, [NSString stringWithFormat:@"当前系统不支持 %@（%@；实际 %@）",
+                    *error = ACCError(3, [NSString stringWithFormat:ACCText(@"当前系统不支持 %@（%@；实际 %@）"),
                                                                     spec[@"name"], detail,
                                                                     ACCEncodingSummary(client, spec[@"name"])]);
                 }
@@ -560,7 +575,7 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
             SEL selector = NSSelectorFromString(spec[@"name"]);
             if (![client respondsToSelector:selector]) {
                 if (error) {
-                    *error = ACCError(4, [NSString stringWithFormat:@"当前系统缺少 %@", spec[@"name"]]);
+                    *error = ACCError(4, [NSString stringWithFormat:ACCText(@"当前系统缺少 %@"), spec[@"name"]]);
                 }
                 return NULL;
             }
@@ -573,7 +588,7 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
     if (!ACCMakeSocketPair(pair)) {
         if (pair[0] >= 0) { close(pair[0]); }
         if (pair[1] >= 0) { close(pair[1]); }
-        if (error) { *error = ACCError(5, @"socketpair 创建失败"); }
+        if (error) { *error = ACCError(5, ACCText(@"socketpair 创建失败")); }
         return NULL;
     }
 
@@ -583,7 +598,7 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
     ACCLog(@"socketpair link=%d bridge=%d", endpoint->linkFD, endpoint->bridgeFD);
 
     if (!ACCVerifyDirection(endpoint->linkFD, endpoint->bridgeFD)) {
-        if (error) { *error = ACCError(5, @"socketpair 方向自检失败：链路端与桥端接反"); }
+        if (error) { *error = ACCError(5, ACCText(@"socketpair 方向自检失败：链路端与桥端接反")); }
         ACCFreeEndpoint(endpoint);
         return NULL;
     }
@@ -596,13 +611,13 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
     NSString *connectionUUID = ACCStartConnection(client, (int)connectionType, identifier);
     if (connectionUUID == nil) {
         if (error) {
-            *error = ACCError(6, @"createConnection 返回空：连接类型枚举值不对，或系统拒绝了本进程");
+            *error = ACCError(6, ACCText(@"createConnection 返回空：连接类型枚举值不对，或系统拒绝了本进程"));
         }
         ACCFreeEndpoint(endpoint);
         return NULL;
     }
     if (!ACCStoreUUID(endpoint->connectionUUID, sizeof(endpoint->connectionUUID), connectionUUID)) {
-        if (error) { *error = ACCError(6, @"createConnection 返回的 UUID 过长"); }
+        if (error) { *error = ACCError(6, ACCText(@"createConnection 返回的 UUID 过长")); }
         ACCFreeEndpoint(endpoint);
         return NULL;
     }
@@ -669,7 +684,7 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
     if (endpointUUID == nil) {
         if (error) {
             *error = ACCError(7, [NSString stringWithFormat:
-                                  @"createEndpoint 返回空（transport=%ld protocol=%ld）：传输类型或协议号不对，或系统拒绝了这个端点",
+                                  ACCText(@"createEndpoint 返回空（transport=%ld protocol=%ld）：传输类型或协议号不对，或系统拒绝了这个端点"),
                                   (long)transportType, (long)protocolType]);
         }
         ACCFreeEndpoint(endpoint);
@@ -686,7 +701,7 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
     // sequence sitting in the pipe, the system never sees it, and the echo never comes.
     pthread_t thread;
     if (pthread_create(&thread, NULL, ACCPumpMain, endpoint) != 0) {
-        if (error) { *error = ACCError(10, @"无法启动端点泵线程"); }
+        if (error) { *error = ACCError(10, ACCText(@"无法启动端点泵线程")); }
         ACCFreeEndpoint(endpoint);
         return NULL;
     }
@@ -698,7 +713,7 @@ ACCEndpointRef ACCEndpointOpen(NSInteger connectionType,
     ACCLog(@"probe → %@", probe ? (echoed ? @"echoed" : @"no echo") : @"skipped");
     if (!echoed && probeRequired) {
         if (error) {
-            *error = ACCError(9, @"端点未就绪：没有收到 iAP2 探测序列（FF 55 02 00 EE 10）的回显");
+            *error = ACCError(9, ACCText(@"端点未就绪：没有收到 iAP2 探测序列（FF 55 02 00 EE 10）的回显"));
         }
         ACCFreeEndpoint(endpoint);
         return NULL;

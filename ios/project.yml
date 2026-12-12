@@ -4,6 +4,7 @@ options:
   bundleIdPrefix: io.github.d1ngtalk
   createIntermediateGroups: true
   groupSortPosition: top
+  developmentLanguage: en
   deploymentTarget:
     iOS: "16.0"
 
@@ -69,6 +70,9 @@ targets:
       - path: LocationActivity
         excludes: [Info.plist]
       - path: Shared
+      - path: iap2loc/Resources
+        excludes: [disclaimer.md]
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.d1ngtalk.iap2loc.activity

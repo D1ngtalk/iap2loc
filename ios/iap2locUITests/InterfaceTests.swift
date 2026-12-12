@@ -207,11 +207,11 @@ final class InterfaceTests: XCTestCase {
         let entry = app.buttons["settings.onboarding"]
         reveal(entry)
         entry.tap()
-        XCTAssertTrue(app.navigationBars["新手引导 1/5"].waitForExistence(timeout: 5))
         readOnboardingDisclaimer()
+        XCTAssertTrue(app.navigationBars["新手引导 1/6"].waitForExistence(timeout: 5))
         enableOnboardingConsent()
         let next = app.buttons["onboarding.next"]
-        XCTAssertTrue(next.isEnabled, "the consent switch must enable the next step")
+        XCTAssertTrue(next.isEnabled, "the next step must remain tappable")
         capture("\(prefix)-onboarding-introduction")
         app.buttons["onboarding.next"].tap()
         XCTAssertTrue(app.buttons["onboarding.import"].waitForExistence(timeout: 5))
@@ -225,12 +225,16 @@ final class InterfaceTests: XCTestCase {
         waitForOnboardingPage("使用路径模式")
         capture("\(prefix)-onboarding-path")
         app.buttons["onboarding.next"].tap()
-        XCTAssertTrue(app.navigationBars["新手引导 5/5"].waitForExistence(timeout: 5))
-        waitForOnboardingPage("让 iPhone 采信定位")
-        XCTAssertFalse(app.buttons["onboarding.permission"].exists)
+        XCTAssertTrue(app.navigationBars["新手引导 5/6"].waitForExistence(timeout: 5))
+        waitForOnboardingPage("认识定位状态")
         let states = app.staticTexts["认识定位状态"]
         reveal(states)
         for title in ["未启动", "未认证", "未生效", "已生效"] { XCTAssertTrue(app.staticTexts[title].exists) }
+        capture("\(prefix)-onboarding-location-status")
+        app.buttons["onboarding.next"].tap()
+        XCTAssertTrue(app.navigationBars["新手引导 6/6"].waitForExistence(timeout: 5))
+        waitForOnboardingPage("让 iPhone 采信定位")
+        XCTAssertFalse(app.buttons["onboarding.permission"].exists)
         capture("\(prefix)-onboarding-system-location")
         app.buttons["onboarding.next"].tap()
         XCTAssertTrue(app.buttons["settings.onboarding"].waitForExistence(timeout: 5))
@@ -241,8 +245,10 @@ final class InterfaceTests: XCTestCase {
         let scroll = app.scrollViews["disclaimer.scroll"]
         let viewport = scroll.frame
         for _ in 0..<24 {
-            let frame = end.frame
-            if frame.minY >= viewport.minY && frame.maxY <= viewport.maxY + 1 { break }
+            if end.exists {
+                let frame = end.frame
+                if frame.minY >= viewport.minY && frame.maxY <= viewport.maxY + 1 { break }
+            }
             scroll.swipeUp(velocity: XCUIGestureVelocity(rawValue: 5000))
         }
         XCTAssertTrue(end.isHittable, "the full disclaimer must be scrolled to its end")
@@ -251,6 +257,12 @@ final class InterfaceTests: XCTestCase {
     }
 
     private func readOnboardingDisclaimer() {
+        let done = app.buttons["disclaimer.done"]
+        if done.waitForExistence(timeout: 2) {
+            finishReadingDisclaimer()
+            done.tap()
+            return
+        }
         let link = app.buttons["onboarding.disclaimer"]
         reveal(link)
         if link.value as? String == "已阅读" { return }
@@ -261,64 +273,28 @@ final class InterfaceTests: XCTestCase {
     }
 
     private func enableOnboardingConsent() {
-        let toggle = app.switches["onboarding.consent"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        let next = app.buttons["onboarding.next"]
-        let native = toggle.children(matching: .switch).firstMatch
-        let control = native.exists ? native : toggle
-        if !next.isEnabled {
-            let start = control.coordinate(withNormalizedOffset: CGVector(dx: native.exists ? 0.2 : 0.88, dy: 0.5))
-            start.press(forDuration: 0.15,
-                        thenDragTo: control.coordinate(withNormalizedOffset: CGVector(dx: native.exists ? 0.8 : 0.98, dy: 0.5)))
-        }
-        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: next)
-        let result = XCTWaiter.wait(for: [enabled], timeout: 3)
-        if result != .completed {
-            capture("onboarding-consent-not-applied")
-            print(app.debugDescription)
-        }
-        XCTAssertEqual(result, .completed)
+        XCTAssertFalse(app.switches["onboarding.consent"].exists)
+        XCTAssertTrue(app.buttons["onboarding.next"].isEnabled)
     }
 
-    func testAAAOnboardingBlocksConsentAndCloseUntilDisclaimerRead() {
+    func testAAAOnboardingBlocksNextAndCloseUntilDisclaimerRead() {
         launch(extra: ["-onboardingDone", "NO"])
-        app.buttons["onboarding.close"].tap()
+        XCTAssertTrue(app.buttons["disclaimer.done"].waitForExistence(timeout: 5))
+        app.buttons["disclaimer.done"].tap()
         let alert = app.alerts["请完整阅读免责声明"]
-        XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        alert.buttons["好"].tap()
-        let toggle = app.switches["onboarding.consent"]
-        reveal(toggle)
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
-        XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        alert.buttons["好"].tap()
-        XCTAssertFalse(app.buttons["onboarding.next"].isEnabled)
+        for button in ["onboarding.close", "onboarding.next"] {
+            app.buttons[button].tap()
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            alert.buttons["好"].tap()
+        }
+        XCTAssertFalse(app.switches["onboarding.consent"].exists)
         readOnboardingDisclaimer()
         XCTAssertEqual(app.buttons["onboarding.disclaimer"].value as? String, "已阅读")
-        app.switches["onboarding.consent"].tap()
-        let enabledAfterReading = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"),
-                                                           object: app.buttons["onboarding.next"])
-        XCTAssertEqual(XCTWaiter.wait(for: [enabledAfterReading], timeout: 5), .completed,
-                       "a rejected unread tap must not desynchronize the switch after reading")
-        app.switches["onboarding.consent"].tap()
-        XCTAssertFalse(app.buttons["onboarding.next"].isEnabled)
-        // Reading alone must allow closing, even before consent. Reopening retains that read.
-        app.buttons["onboarding.close"].tap()
-        XCTAssertTrue(app.buttons["console.status"].waitForExistence(timeout: 5))
-        app.tabBars.buttons["设置"].tap()
-        let entry = app.buttons["settings.onboarding"]
-        reveal(entry)
-        entry.tap()
-        XCTAssertTrue(app.switches["onboarding.consent"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons["onboarding.disclaimer"].value as? String, "已阅读")
-        // A normal tap must work after a blocked attempt; dragging must not be necessary.
-        app.switches["onboarding.consent"].tap()
-        let nextEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"),
-                                                  object: app.buttons["onboarding.next"])
-        XCTAssertEqual(XCTWaiter.wait(for: [nextEnabled], timeout: 5), .completed)
-        XCTAssertTrue(app.buttons["onboarding.next"].isEnabled)
+        app.buttons["onboarding.next"].tap()
+        waitForOnboardingPage("导入 MFi 身份")
         capture("53-disclaimer-reading-required")
         app.buttons["onboarding.close"].tap()
-        XCTAssertTrue(app.buttons["settings.onboarding"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["console.status"].waitForExistence(timeout: 5))
     }
 
     func testOnboardingLight() { checkOnboarding(appearance: "light", prefix: "31") }
@@ -605,13 +581,13 @@ final class InterfaceTests: XCTestCase {
 
     func testFirstOnboardingCompletionAllowsImmediateMapPicking() {
         launch(extra: ["-onboardingDone", "NO"])
-        XCTAssertTrue(app.navigationBars["新手引导 1/5"].waitForExistence(timeout: 10))
         readOnboardingDisclaimer()
+        XCTAssertTrue(app.navigationBars["新手引导 1/6"].waitForExistence(timeout: 10))
         enableOnboardingConsent()
         let next = app.buttons["onboarding.next"]
         XCTAssertTrue(next.isEnabled)
-        for page in 1...5 {
-            XCTAssertTrue(app.navigationBars["新手引导 \(page)/5"].waitForExistence(timeout: 5))
+        for page in 1...6 {
+            XCTAssertTrue(app.navigationBars["新手引导 \(page)/6"].waitForExistence(timeout: 5))
             next.tap()
         }
         let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
@@ -633,6 +609,9 @@ final class InterfaceTests: XCTestCase {
 
     func testDisclaimerLinksOpenTheBundledDocument() {
         launch(extra: ["-onboardingDone", "NO"])
+        if app.buttons["disclaimer.done"].waitForExistence(timeout: 2) {
+            app.buttons["disclaimer.done"].tap()
+        }
         let link = app.buttons["onboarding.disclaimer"]
         XCTAssertTrue(link.waitForExistence(timeout: 10))
         reveal(link)

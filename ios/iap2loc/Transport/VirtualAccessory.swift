@@ -6,8 +6,8 @@ enum TransportError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .closed: return "连接已关闭"
-        case let .writeFailed(reason): return "写入失败：\(reason)"
+        case .closed: return L10n.text("连接已关闭")
+        case let .writeFailed(reason): return L10n.text("写入失败：\(reason)")
         }
     }
 }
@@ -41,8 +41,8 @@ enum VirtualAccessoryError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case let .unavailable(reason): return "虚拟配件不可用：\(reason)"
-        case let .endpointNotReady(reason): return "虚拟配件端点未就绪：\(reason)"
+        case let .unavailable(reason): return L10n.text("虚拟配件不可用：\(reason)")
+        case let .endpointNotReady(reason): return L10n.text("虚拟配件端点未就绪：\(reason)")
         }
     }
 }
@@ -71,7 +71,7 @@ enum VirtualAccessory {
     /// is the only thing that tells createConnection, createEndpoint, publish and probe apart.
     static func installLogHandler() {
         ACCEndpointSetLogHandler { line in
-            Log.info("[端点] \(line)")
+            Log.info(L10n.text("[端点] \(line)"))
         }
     }
 
@@ -95,7 +95,7 @@ final class VirtualAccessoryTransport: Transport {
 
     init(options: VirtualAccessoryOptions) throws {
         guard ACCEndpointAvailable() else {
-            throw VirtualAccessoryError.unavailable(ACCEndpointLoadError() ?? "CoreAccessories 不可用")
+            throw VirtualAccessoryError.unavailable(ACCEndpointLoadError() ?? L10n.text("CoreAccessories 不可用"))
         }
 
         var error: NSError?
@@ -107,7 +107,7 @@ final class VirtualAccessoryTransport: Transport {
                                              options.probeRequired,
                                              options.probeTimeout,
                                              &error) else {
-            throw VirtualAccessoryError.endpointNotReady(error?.localizedDescription ?? "未知错误")
+            throw VirtualAccessoryError.endpointNotReady(error?.localizedDescription ?? L10n.text("未知错误"))
         }
 
         let uuid = ACCEndpointUUID(endpoint)
@@ -115,7 +115,7 @@ final class VirtualAccessoryTransport: Transport {
         self.endpoint = endpoint
         self.endpointUUID = uuid
         self.markerAlreadyExchanged = ACCEndpointProbeEchoed(endpoint)
-        self.describe = "虚拟配件端点 \(short)"
+        self.describe = L10n.text("虚拟配件端点 \(short)")
     }
 
     func read(maxLength: Int) throws -> Bytes {
@@ -138,7 +138,7 @@ final class VirtualAccessoryTransport: Transport {
             guard let base = raw.baseAddress else { return true }
             return ACCEndpointWrite(endpoint, base, raw.count)
         }
-        if !ok { throw TransportError.writeFailed("端点写入超时") }
+        if !ok { throw TransportError.writeFailed(L10n.text("端点写入超时")) }
     }
 
     func close() {

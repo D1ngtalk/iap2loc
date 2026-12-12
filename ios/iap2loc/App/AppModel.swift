@@ -21,7 +21,7 @@ struct RoadRoutePlan {
     }
 }
 
-struct SessionSnapshot: Identifiable {
+struct SessionSnapshot: Identifiable, Equatable {
     var id: String
     var label: String
     var stage: SessionStage
@@ -55,6 +55,30 @@ struct SessionSnapshot: Identifiable {
                   sent: session.sent, error: session.lastError, hasIdentity: session.hasIdentity,
                   identification: session.identification, authenticationFailed: session.authenticationFailed,
                   subscribed: session.subscribed, authenticated: session.authenticated)
+    }
+}
+
+/// Link status can wait for a transport write's lock. Never sample it on the UI thread,
+/// and allow only one pending read so a slow endpoint cannot build a polling backlog.
+@MainActor
+final class SessionSnapshotSampler {
+    private let queue = DispatchQueue(label: "iap2.ui-session-snapshots", qos: .utility)
+    private let read: () -> [SessionSnapshot]
+    private var pending = false
+
+    init(read: @escaping () -> [SessionSnapshot]) { self.read = read }
+
+    func sample(completion: @escaping ([SessionSnapshot]) -> Void) {
+        guard !pending else { return }
+        pending = true
+        queue.async { [read] in
+            let snapshots = read()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.pending = false
+                completion(snapshots)
+            }
+        }
     }
 }
 
@@ -128,7 +152,18 @@ final class AppModel: ObservableObject {
     let accessory: AccessoryCoordinator
 
     @Published var draft = TargetDraft()
-    @Published var route: [RouteVertex] = []
+    @Published var route: [RouteVertex] = [] {
+        didSet { cachedMapRoute = nil; cachedPlaybackPath = nil }
+    }
+    private var cachedMapRoute: [CLLocationCoordinate2D]?
+    private var cachedPlaybackPath: RoutePath?
+    /// Reproject only after a route edit or coordinate-policy change, never per animation frame.
+    var mapRouteCoordinates: [CLLocationCoordinate2D] {
+        if let cachedMapRoute { return cachedMapRoute }
+        let coordinates = route.map { mapDatum.map($0.point) }
+        cachedMapRoute = coordinates
+        return coordinates
+    }
     @Published var routeDirty = false
     @Published private(set) var pathMovementPaused = false
     @Published private(set) var pathSeeking = false
@@ -158,19 +193,24 @@ final class AppModel: ObservableObject {
     @Published private(set) var mapCameraCenter: CLLocationCoordinate2D?
     /// MapKit observations stay separate from CLLocationManager and all streaming state.
     @Published private(set) var mapLocationObservation: MapLocationObservation?
-    @Published private(set) var mapDatum = MapDatum()
+    @Published private(set) var mapDatum = MapDatum() {
+        didSet { if oldValue.projection != mapDatum.projection { cachedMapRoute = nil } }
+    }
     private var targetCoordinateChangedAt = Date()
     private var mapTargetSelection: NativeMapSelection?
     private var mapRouteSelections: [Int: NativeMapSelection] = [:]
 
     @Published var endpointAvailable = VirtualAccessory.isAvailable
-    @Published var endpointDiagnostics = "正在读取端点诊断…"
+    @Published var endpointDiagnostics = L10n.text("正在读取端点诊断…")
     @Published var placeQuery = ""
     @Published var places: [Place] = []
     @Published var searching = false
     @Published var searchError: String?
 
     private var refreshTimer: Timer?
+    private lazy var sessionSampler = SessionSnapshotSampler { [manager] in
+        manager.list().map(SessionSnapshot.init)
+    }
     private var toastWork: DispatchWorkItem?
     private var pendingFavoriteRemoval: (id: String, date: Date)?
     private var homeApplied = false
@@ -199,7 +239,8 @@ final class AppModel: ObservableObject {
         let remaining = max(0, target.routeLengthMeters - target.pathTravelledMeters)
         if remaining < 0.1 { return 0 }
         if target.pathTimed {
-            let path = RoutePath(route)
+            let path = cachedPlaybackPath ?? RoutePath(route)
+            cachedPlaybackPath = path
             return max(0, path.durationSeconds - path.time(atDistance: target.pathTravelledMeters))
         }
         // The core correctly reports zero instantaneous speed while awaiting activation.
@@ -210,13 +251,13 @@ final class AppModel: ObservableObject {
     }
 
     var pathArrivalText: String {
-        if pathMovementPaused { return "已暂停" }
+        if pathMovementPaused { return L10n.text("已暂停") }
         guard let seconds = pathRemainingSeconds else { return "—" }
-        if seconds == 0 { return "已到达" }
+        if seconds == 0 { return L10n.text("已到达") }
         return Date().addingTimeInterval(seconds).formatted(date: .omitted, time: .shortened)
     }
     @discardableResult private func allowRouteEditing() -> Bool {
-        guard !routeEditingLocked else { showToast("请停止定位后再修改路径"); return false }
+        guard !routeEditingLocked else { showToast(L10n.text("请停止定位后再修改路径")); return false }
         return true
     }
 
@@ -266,7 +307,7 @@ final class AppModel: ObservableObject {
         let previous = mapDatum
         mapDatum = verified
         places = []
-        Log.info("地图坐标验证：\(verified.projection.rawValue)")
+        Log.info(L10n.text("地图坐标验证：\(verified.projection.rawValue)"))
         guard previous.projection != verified.projection else { return }
 
         // Preserve the physical place of native selections made before validation. Explicit
@@ -308,9 +349,12 @@ final class AppModel: ObservableObject {
         guard let fix = reporter.fix, fix.isVisible(at: Date()) else { return nil }
         return fix
     }
+    var systemLocationFromAccessory: Bool {
+        guard let fix = reporter.fix, fix.isFresh(at: Date()) else { return false }
+        return fix.producedByAccessory == true
+    }
     var verificationText: String {
-        guard let fix = reporter.fix, fix.isFresh(at: Date()) else { return "等待有效系统定位" }
-        return fix.producedByAccessory == true ? "系统定位来自配件" : "系统定位来源不是配件"
+        systemLocationFromAccessory ? L10n.text("来自配件") : L10n.text("其他来源")
     }
 
     init(documentsDirectory: URL? = nil, appSettings: AppSettings? = nil, startServices: Bool = true,
@@ -342,21 +386,24 @@ final class AppModel: ObservableObject {
 
         // The console shows the location state; the coordinator publishes the accessory state, so
         // forward its changes instead of polling it into a second copy.
-        accessory.objectWillChange
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.objectWillChange.send() }
-            .store(in: &cancellables)
-
         for publisher in [settings.objectWillChange.eraseToAnyPublisher(),
-                          identity.objectWillChange.eraseToAnyPublisher(),
-                          reporter.objectWillChange.eraseToAnyPublisher()] {
+                          identity.objectWillChange.eraseToAnyPublisher()] {
             publisher.receive(on: RunLoop.main).sink { [weak self] _ in
                 self?.refreshMapDatum()
                 self?.updateLocationStatus()
                 self?.objectWillChange.send()
             }.store(in: &cancellables)
         }
+        // One Core Location callback writes several @Published fields. Its history still records
+        // every raw fix immediately; only the redundant UI notifications are coalesced.
+        reporter.objectWillChange.debounce(for: .milliseconds(16), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.refreshMapDatum()
+                self?.updateLocationStatus()
+                self?.objectWillChange.send()
+            }.store(in: &cancellables)
         accessory.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
+            self?.objectWillChange.send()
             self?.updateLocationStatus()
         }.store(in: &cancellables)
         statusStore.$snapshot.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
@@ -393,8 +440,8 @@ final class AppModel: ObservableObject {
             loadEndpointDiagnostics()
         }
 
-        Log.info("iap2loc iOS \(Self.version) 启动")
-        Log.info("虚拟配件端点：\(endpointAvailable ? "可用" : "不可用（\(VirtualAccessory.loadError ?? "未知原因")）")")
+        Log.info(L10n.text("iap2loc iOS \(Self.version) 启动"))
+        Log.info(L10n.text("虚拟配件端点：\(endpointAvailable ? L10n.text("可用") : L10n.text("不可用（\(VirtualAccessory.loadError ?? L10n.text("未知原因"))）"))"))
         updateLocationStatus()
         if startServices { startRefresh() }
 
@@ -411,17 +458,23 @@ final class AppModel: ObservableObject {
 
     private func startRefresh() {
         let timer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
-            Task { [weak self] in
-                await MainActor.run { self?.refresh() }
-            }
+            Task { @MainActor [weak self] in self?.refresh() }
         }
         RunLoop.main.add(timer, forMode: .common)
         refreshTimer = timer
     }
 
     func refresh() {
-        target = manager.target.snapshot()
-        sessions = manager.list().map(SessionSnapshot.init)
+        let nextTarget = manager.target.snapshot()
+        if nextTarget != target { target = nextTarget }
+        sessionSampler.sample { [weak self] nextSessions in
+            guard let self else { return }
+            // A stop/reconnect may have replaced the sampled sessions while their reads waited.
+            guard self.manager.list().map(\.id) == nextSessions.map(\.id) else { return }
+            if nextSessions != self.sessions { self.sessions = nextSessions }
+            self.accessory.refresh(snapshots: nextSessions)
+            self.updateLocationStatus()
+        }
         refreshMapDatum()
         finishDeviceCameraRequest()
 
@@ -437,7 +490,7 @@ final class AppModel: ObservableObject {
             let location = CLLocation(latitude: fix.latitude, longitude: fix.longitude)
             awaitingDeviceLocation = false
             let point = MapDatum.wgs(fromDevice: location)
-            setPoint(latitude: point.latitude, longitude: point.longitude, name: "当前位置")
+            setPoint(latitude: point.latitude, longitude: point.longitude, name: L10n.text("当前位置"))
             recenterOnTarget()
         } else if awaitingDeviceLocation, let detail = reporter.detail {
             awaitingDeviceLocation = false
@@ -453,7 +506,6 @@ final class AppModel: ObservableObject {
             mapRecenterToken += 1
         }
 
-        accessory.refresh(snapshots: sessions)
         updateLocationStatus()
     }
 
@@ -469,6 +521,11 @@ final class AppModel: ObservableObject {
                          authenticationRejected: authenticationRejected, connected: connected,
                          running: locationState == .running, fix: reporter.fix, connectionBeganAt: connectionBeganAt))
         manager.target.setPathActive(shouldAdvancePath)
+        liveActivity.synchronize(statusStore.snapshot, desired: accessory.isLocationDesired,
+                                 enabled: settings.liveActivities, foreground: sceneActive)
+    }
+
+    func refreshLocalizedPresentation() {
         liveActivity.synchronize(statusStore.snapshot, desired: accessory.isLocationDesired,
                                  enabled: settings.liveActivities, foreground: sceneActive)
     }
@@ -491,14 +548,14 @@ final class AppModel: ObservableObject {
         guard draft.mode == .path else { return }
         pathMovementPaused.toggle()
         manager.target.setPathActive(shouldAdvancePath)
-        showToast(pathMovementPaused ? "移动已暂停，定位保持运行" : "移动已继续；定位生效后前进")
+        showToast(pathMovementPaused ? L10n.text("移动已暂停，定位保持运行") : L10n.text("移动已继续；定位生效后前进"))
     }
 
     func startLocation() {
         guard !accessory.isLocationDesired else { return }
-        guard draft.mode != .path || route.count >= 2 else { showToast("请至少选择两个路径点"); return }
+        guard draft.mode != .path || route.count >= 2 else { showToast(L10n.text("请至少选择两个路径点")); return }
         guard targetSelected else {
-            showToast("请先在地图上选择目标位置")
+            showToast(L10n.text("请先在地图上选择目标位置"))
             return
         }
         pathMovementPaused = false
@@ -522,8 +579,8 @@ final class AppModel: ObservableObject {
     }
 
     func retryAccessory() {
-        guard draft.mode != .path || route.count >= 2 else { showToast("请至少选择两个路径点"); return }
-        guard targetSelected else { showToast("请先在地图上选择目标位置"); return }
+        guard draft.mode != .path || route.count >= 2 else { showToast(L10n.text("请至少选择两个路径点")); return }
+        guard targetSelected else { showToast(L10n.text("请先在地图上选择目标位置")); return }
         authenticationRejected = false
         invalidateRouteRequest()
         if draft.mode == .point && !accessory.isLocationDesired {
@@ -550,8 +607,8 @@ final class AppModel: ObservableObject {
     func rotateIdentity() {
         let profile = manager.rotateIdentity(localAdapter: nil)
         accessory.restartAfterIdentityChange()
-        Log.ok("配件身份已更换：\(profile.serial)")
-        showToast("已更换配件身份：\(profile.serial)")
+        Log.ok(L10n.text("配件身份已更换：\(profile.serial)"))
+        showToast(L10n.text("已更换配件身份：\(profile.serial)"))
     }
 
     var profile: AccessoryProfile { config.effectiveProfile }
@@ -562,7 +619,7 @@ final class AppModel: ObservableObject {
     func applyDraft(quiet: Bool = false) -> Bool {
         guard let latitude = Double(draft.latitude), let longitude = Double(draft.longitude),
               abs(latitude) <= 90, abs(longitude) <= 180 else {
-            if !quiet { showToast("经纬度格式不正确") }
+            if !quiet { showToast(L10n.text("经纬度格式不正确")) }
             return false
         }
 
@@ -611,7 +668,7 @@ final class AppModel: ObservableObject {
 
         target = manager.target.snapshot()
         if draft.mode == .point && targetSelected { userMovedTarget = true }
-        if !quiet { showToast("已应用修改") }
+        if !quiet { showToast(L10n.text("已应用修改")) }
         return true
     }
 
@@ -665,7 +722,7 @@ final class AppModel: ObservableObject {
         targetName = nil
         mapTargetSelection = nil
         updateLocationStatus()
-        Log.info("已清除目标位置")
+        Log.info(L10n.text("已清除目标位置"))
     }
 
     /// Only this explicit action copies the observed system fix to the editable target.
@@ -675,10 +732,10 @@ final class AppModel: ObservableObject {
         guard let fix = reportedLocation else {
             awaitingDeviceLocation = true
             reporter.requestFix()
-            showToast(reporter.detail ?? "正在获取系统定位…")
+            showToast(reporter.detail ?? L10n.text("正在获取系统定位…"))
             return
         }
-        setPoint(latitude: fix.latitude, longitude: fix.longitude, name: "当前位置")
+        setPoint(latitude: fix.latitude, longitude: fix.longitude, name: L10n.text("当前位置"))
         recenterOnTarget()
     }
 
@@ -701,13 +758,13 @@ final class AppModel: ObservableObject {
             awaitingDeviceCamera = false
             mapCameraCenter = center
             mapRecenterToken += 1
-            showToast("双击使用当前位置")
+            showToast(L10n.text("双击使用当前位置"))
         } else if reporter.isAuthorized {
             awaitingDeviceCamera = true
             reporter.requestFix()
-            showToast("正在获取系统定位；双击使用当前位置")
+            showToast(L10n.text("正在获取系统定位；双击使用当前位置"))
         } else {
-            showToast("请先允许定位权限；双击使用当前位置")
+            showToast(L10n.text("请先允许定位权限；双击使用当前位置"))
         }
     }
 
@@ -723,7 +780,7 @@ final class AppModel: ObservableObject {
         String(format: "%.1f m", target.resolvedAltitude ?? Double(draft.altitude) ?? 0)
     }
     var accuracyDisplay: String {
-        if accuracyIsAutomatic && !target.jitterAccuracy { return "自动" }
+        if accuracyIsAutomatic && !target.jitterAccuracy { return L10n.text("自动") }
         return target.resolvedAccuracy.map { String(format: "%.1f m", $0) } ?? "—"
     }
 
@@ -759,17 +816,11 @@ final class AppModel: ObservableObject {
 
     func setMode(_ mode: TargetMode) {
         guard mode != draft.mode else { return }
-        guard !modeSwitchLocked else { showToast("请停止定位再更改模式"); return }
+        guard !modeSwitchLocked else { showToast(L10n.text("请停止定位再更改模式")); return }
         if draft.mode == .point { pointTargetName = targetName } else { routeTargetName = targetName }
         endRouteSeek()
         if mode != draft.mode { invalidateRouteRequest() }
         draft.mode = mode
-        if mode == .path && route.isEmpty && pointTargetSelected {
-            recordRouteEdit()
-            route = [RouteVertex(GeoPoint(target.latitude, target.longitude))]
-            mapRouteSelections = mapTargetSelection.map { [0: $0] } ?? [:]
-            routeDirty = true
-        }
         targetName = mode == .point ? pointTargetName : routeTargetName
         targetSelected = mode == .point ? pointTargetSelected : !route.isEmpty
         if !targetSelected && accessory.isLocationDesired { accessory.stopLocation() }
@@ -784,7 +835,7 @@ final class AppModel: ObservableObject {
     }
 
     func applyParameterDraft(_ edited: TargetDraft) {
-        guard !modeSwitchLocked || edited.mode == draft.mode else { showToast("请停止定位再更改模式"); return }
+        guard !modeSwitchLocked || edited.mode == draft.mode else { showToast(L10n.text("请停止定位再更改模式")); return }
         let coordinateEdited = edited.latitude != draft.latitude || edited.longitude != draft.longitude
         draft = edited
         if coordinateEdited && draft.mode == .point { pointTargetSelected = true; targetSelected = true }
@@ -818,14 +869,14 @@ final class AppModel: ObservableObject {
         let remaining = max(0, LocationTarget.maxRoutePoints - route.count)
         let vertices = coordinates.prefix(remaining).filter(CLLocationCoordinate2DIsValid)
             .map { RouteVertex(mapDatum.wgs(fromMap: $0)) }
-        guard vertices.count >= 2 else { showToast("路径点不足或已达上限"); return }
+        guard vertices.count >= 2 else { showToast(L10n.text("路径点不足或已达上限")); return }
         recordRouteEdit()
         route.append(contentsOf: vertices)
         mapRouteSelections.removeAll()
         routeDirty = true
         userMovedTarget = true
         targetSelected = true
-        targetName = "手绘路径"
+        targetName = L10n.text("手绘路径")
         applyDraft(quiet: true)
     }
 
@@ -872,8 +923,8 @@ final class AppModel: ObservableObject {
             targetSelected = !vertices.isEmpty
             targetName = url.deletingPathExtension().lastPathComponent
             applyDraft(quiet: true)
-            showToast("已导入 \(vertices.count) 个路径点")
-            Log.ok("导入 GPX：\(url.lastPathComponent)，\(vertices.count) 个点")
+            showToast(L10n.text("已导入 \(vertices.count) 个路径点"))
+            Log.ok(L10n.text("导入 GPX：\(url.lastPathComponent)，\(vertices.count) 个点"))
         } catch {
             showToast(error.localizedDescription)
         }
@@ -903,9 +954,9 @@ final class AppModel: ObservableObject {
 
     func undoRoutePoint() {
         guard allowRouteEditing() else { return }
-        if fittingRoute { invalidateRouteRequest(); showToast("已取消贴合路网"); return }
+        if fittingRoute { invalidateRouteRequest(); showToast(L10n.text("已取消贴合路网")); return }
         invalidateRouteRequest()
-        guard let previous = routeUndoHistory.popLast() else { showToast("还没有可撤销的路径操作"); return }
+        guard let previous = routeUndoHistory.popLast() else { showToast(L10n.text("还没有可撤销的路径操作")); return }
         routeUndoCount = routeUndoHistory.count
         endRouteSeek()
         route = previous.vertices
@@ -928,7 +979,7 @@ final class AppModel: ObservableObject {
         applyDraft(quiet: true)
         manager.target.seekPath(to: previous.progress)
         target = manager.target.snapshot()
-        showToast("已撤销上一次路径操作")
+        showToast(L10n.text("已撤销上一次路径操作"))
     }
 
     func beginRouteSeek() {
@@ -962,7 +1013,7 @@ final class AppModel: ObservableObject {
         guard draft.mode == .path, route.count >= 3, let first = route.first,
               route.last?.point != first.point else { return false }
         addRoutePoint(latitude: first.point.latitude, longitude: first.point.longitude)
-        showToast("路径已闭合")
+        showToast(L10n.text("路径已闭合"))
         return true
     }
 
@@ -977,7 +1028,7 @@ final class AppModel: ObservableObject {
     func fitRouteToRoads() {
         guard allowRouteEditing() else { return }
         guard route.count >= 2 else {
-            showToast("请先选择起点和终点"); return
+            showToast(L10n.text("请先选择起点和终点")); return
         }
         requestRoadRoute(waypoints: [route[0].point, route[route.count - 1].point])
     }
@@ -988,7 +1039,7 @@ final class AppModel: ObservableObject {
         let datum = mapDatum
         let plan = RoadRoutePlan(points: waypoints, profile: pathSpeedProfile,
                                  speedKmh: Double(draft.pathSpeedKmh) ?? 5)
-        guard plan.waypoints.count >= 2 else { showToast("请先选择不同的路径点"); return }
+        guard plan.waypoints.count >= 2 else { showToast(L10n.text("请先选择不同的路径点")); return }
         fittingRoute = true
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -1005,7 +1056,7 @@ final class AppModel: ObservableObject {
                     let response = try await operation.calculate()
                     guard let polyline = response.routes.first?.polyline else {
                         throw NSError(domain: "iap2loc.route", code: 1,
-                                      userInfo: [NSLocalizedDescriptionKey: "未找到可用导航路径"])
+                                      userInfo: [NSLocalizedDescriptionKey: L10n.text("未找到可用导航路径")])
                     }
                     var leg = [CLLocationCoordinate2D](repeating: CLLocationCoordinate2D(), count: polyline.pointCount)
                     polyline.getCoordinates(&leg, range: NSRange(location: 0, length: leg.count))
@@ -1015,19 +1066,19 @@ final class AppModel: ObservableObject {
                     } else { coordinates.append(contentsOf: leg) }
                     guard coordinates.count <= LocationTarget.maxRoutePoints else {
                         throw NSError(domain: "iap2loc.route", code: 2,
-                                      userInfo: [NSLocalizedDescriptionKey: "导航路径点数超出支持范围"])
+                                      userInfo: [NSLocalizedDescriptionKey: L10n.text("导航路径点数超出支持范围")])
                     }
                 }
                 guard self.routeRequest == revision else { return }
                 self.fittingRoute = false
                 self.directions = nil
-                guard datum == self.mapDatum else { self.showToast("地图坐标已更新，请重新贴合路网"); return }
+                guard datum == self.mapDatum else { self.showToast(L10n.text("地图坐标已更新，请重新贴合路网")); return }
                 guard coordinates.count >= 2, coordinates.count <= LocationTarget.maxRoutePoints else {
-                    self.showToast("导航路径点数超出支持范围"); return
+                    self.showToast(L10n.text("导航路径点数超出支持范围")); return
                 }
                 self.applyRoadRoute(coordinates.map { RouteVertex(datum.wgs(fromMap: $0)) }, destinationName: destinationName)
                 if destinationName != nil { self.recenterOnTarget() }
-                self.showToast("已贴合路网")
+                self.showToast(L10n.text("已贴合路网"))
             } catch {
                 guard self.routeRequest == revision else { return }
                 self.fittingRoute = false
@@ -1068,10 +1119,10 @@ final class AppModel: ObservableObject {
            Date().timeIntervalSince(pending.date) <= favoriteRemovalWindow {
             removeFavorite(favorite.id)
             pendingFavoriteRemoval = nil
-            showToast("已取消收藏")
+            showToast(L10n.text("已取消收藏"))
         } else {
             pendingFavoriteRemoval = (favorite.id, Date())
-            showToast("再点一次取消收藏")
+            showToast(L10n.text("再点一次取消收藏"))
         }
     }
 
@@ -1079,7 +1130,7 @@ final class AppModel: ObservableObject {
         favorites = config.favoritesSnapshot
         accessory.restartAfterIdentityChange()
         objectWillChange.send()
-        showToast("已导入配置，共 \(favorites.count) 个收藏位置")
+        showToast(L10n.text("已导入配置，共 \(favorites.count) 个收藏位置"))
     }
 
     func importConfiguration(_ url: URL) throws {
@@ -1092,11 +1143,11 @@ final class AppModel: ObservableObject {
 
     func addFavorite(name: String) {
         guard let latitude = Double(draft.latitude), let longitude = Double(draft.longitude) else {
-            showToast("经纬度格式不正确")
+            showToast(L10n.text("经纬度格式不正确"))
             return
         }
         let savedRoute = draft.mode == .path ? route : nil
-        guard savedRoute?.isEmpty != true else { showToast("请先绘制路径"); return }
+        guard savedRoute?.isEmpty != true else { showToast(L10n.text("请先绘制路径")); return }
         config.addFavorite(name: name, latitude: savedRoute?.first?.point.latitude ?? latitude,
                            longitude: savedRoute?.first?.point.longitude ?? longitude,
                            altitude: optional(draft.altitude), accuracy: optional(draft.accuracy), route: savedRoute,
@@ -1106,7 +1157,7 @@ final class AppModel: ObservableObject {
                            pathSpeedProfile: draft.mode == .path ? pathSpeedProfile.rawValue : nil,
                            pathRealism: draft.mode == .path ? draft.pathRealism : nil)
         favorites = config.favoritesSnapshot
-        showToast("已收藏")
+        showToast(L10n.text("已收藏"))
     }
 
     func removeFavorite(_ id: String) {
@@ -1161,7 +1212,7 @@ final class AppModel: ObservableObject {
                 switch result {
                 case let .success(places):
                     self.places = places
-                    if places.isEmpty { self.searchError = "没有找到匹配的地点" }
+                    if places.isEmpty { self.searchError = L10n.text("没有找到匹配的地点") }
                 case let .failure(error):
                     self.searchError = error.localizedDescription
                     self.places = []
@@ -1188,12 +1239,12 @@ final class AppModel: ObservableObject {
             invalidateRouteRequest()
             awaitingRoutePlace = place
             reporter.requestFix()
-            showToast(reporter.detail ?? "正在获取当前位置以规划路径…")
+            showToast(reporter.detail ?? L10n.text("正在获取当前位置以规划路径…"))
             return
         }
         let destination = place.mapPoint.map { mapDatum.wgs(fromMap: $0) } ?? GeoPoint(place.latitude, place.longitude)
         requestRoadRoute(waypoints: [fix.point, destination], destinationName: place.name)
-        showToast("正在从当前位置规划路径…")
+        showToast(L10n.text("正在从当前位置规划路径…"))
     }
 
     // MARK: - Identity

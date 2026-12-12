@@ -43,11 +43,11 @@ enum GPX {
             parser.delegate = self
             guard parser.parse() || !vertices.isEmpty else {
                 throw parser.parserError ?? NSError(domain: "iap2loc.gpx", code: 1,
-                                                    userInfo: [NSLocalizedDescriptionKey: "这个 GPX 无法解析"])
+                                                    userInfo: [NSLocalizedDescriptionKey: L10n.text("这个 GPX 无法解析")])
             }
             guard vertices.count >= 2 else {
                 throw NSError(domain: "iap2loc.gpx", code: 2,
-                              userInfo: [NSLocalizedDescriptionKey: "这个 GPX 里没有可用的轨迹点（至少需要两个）"])
+                              userInfo: [NSLocalizedDescriptionKey: L10n.text("这个 GPX 里没有可用的轨迹点（至少需要两个）")])
             }
             return Parser.downsample(vertices)
         }

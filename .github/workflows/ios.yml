@@ -119,6 +119,8 @@ jobs:
         run: python3 scripts/ios/version.py --tag "$RELEASE_TAG" --expected-commit "$EXPECTED_COMMIT" --github-output "$GITHUB_OUTPUT"
       - name: Verify UI test selection rules
         run: python3 -B scripts/ios/test_select_ui_tests.py
+      - name: Verify localization coverage
+        run: python3 -B scripts/ios/test_localization.py
       - name: Select debug UI tests
         if: inputs.debug
         id: ui_plan
@@ -336,6 +338,11 @@ jobs:
           plutil -extract CFBundleIdentifier raw -o - Payload/iap2loc.app/Info.plist | grep -qx 'io.github.d1ngtalk.iap2loc'
           plutil -extract NSSupportsLiveActivities raw -o - Payload/iap2loc.app/Info.plist | grep -qx 'true'
           extension='Payload/iap2loc.app/PlugIns/LocationActivityExtension.appex'
+          for language in en zh-Hans; do
+            test -f "Payload/iap2loc.app/$language.lproj/Localizable.strings"
+            test -f "Payload/iap2loc.app/$language.lproj/InfoPlist.strings"
+            test -f "$extension/$language.lproj/Localizable.strings"
+          done
           test -f "$extension/LocationActivityExtension"
           plutil -extract CFBundleIdentifier raw -o - "$extension/Info.plist" | grep -qx 'io.github.d1ngtalk.iap2loc.activity'
           plutil -extract NSExtension.NSExtensionPointIdentifier raw -o - "$extension/Info.plist" | grep -qx 'com.apple.widgetkit-extension'

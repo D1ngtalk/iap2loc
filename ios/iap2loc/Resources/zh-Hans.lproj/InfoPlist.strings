@@ -1,0 +1,3 @@
+"NSLocationWhenInUseUsageDescription" = "用于把目标位置定位到当前所在处，并校验 iPhone 是否已经采用本配件上报的定位。";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "在其他 App 或锁屏时保持虚拟配件连接，持续向系统发送定位。";
+"NSLocalNetworkUsageDescription" = "用于连接本地测试服务。";

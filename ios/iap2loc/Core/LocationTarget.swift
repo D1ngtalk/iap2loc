@@ -20,7 +20,7 @@ enum TargetMode: String {
 enum PathSpeedProfile: String, CaseIterable, Identifiable {
     case walking, driving, custom
     var id: Self { self }
-    var title: String { switch self { case .walking: return "行走"; case .driving: return "驾车"; case .custom: return "自定义" } }
+    var title: String { switch self { case .walking: return L10n.text("行走"); case .driving: return L10n.text("驾车"); case .custom: return L10n.text("自定义") } }
     var range: ClosedRange<Double> {
         switch self { case .walking: return 0...20; case .driving: return 5...200; case .custom: return 0...500 }
     }
@@ -53,7 +53,7 @@ struct TargetUpdate {
     var clearAccuracy = false
 }
 
-struct TargetState {
+struct TargetState: Equatable {
     var mode: TargetMode
     var latitude: Double
     var longitude: Double

@@ -42,7 +42,7 @@ enum IdentityInspector {
         let signer = try MfiSigner.fromMaterial(pk8: pk8, certificate: p7b)
         let certificates = parseCertificates(p7b)
         if certificates.isEmpty {
-            throw MfiError.importFailed("certificate.p7b 中没有可解析的证书")
+            throw MfiError.importFailed(L10n.text("certificate.p7b 中没有可解析的证书"))
         }
 
         var probe = Bytes(repeating: 0, count: 32)

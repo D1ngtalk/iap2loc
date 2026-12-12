@@ -3,6 +3,7 @@ import SwiftUI
 /// One place for every way of choosing a target: search, pasted coordinates and favorites. It is a
 /// native list on purpose so the keyboard, swipe-to-dismiss and Dynamic Type behave as expected.
 struct PlaceSearchSheet: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
 
@@ -18,7 +19,7 @@ struct PlaceSearchSheet: View {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(AppTheme.secondary)
-                        TextField("搜索地点或地址", text: $model.placeQuery)
+                        TextField(L10n.text("搜索地点或地址"), text: $model.placeQuery)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .submitLabel(.search)
@@ -35,17 +36,17 @@ struct PlaceSearchSheet: View {
                                     .foregroundStyle(AppTheme.secondary)
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("清除搜索内容")
+                            .accessibilityLabel(L10n.text("清除搜索内容"))
                         }
                     }
                 }
 
                 if let coordinate = parsedCoordinate {
-                    Section("坐标") {
+                    Section(L10n.text("坐标")) {
                         Button {
                             model.setPoint(latitude: coordinate.latitude,
                                            longitude: coordinate.longitude,
-                                           name: "自定义坐标")
+                                           name: L10n.text("自定义坐标"))
                             model.mapRecenterToken += 1
                             dismiss()
                         } label: {
@@ -53,9 +54,9 @@ struct PlaceSearchSheet: View {
                                 Image(systemName: "mappin.and.ellipse")
                                     .foregroundStyle(AppTheme.accent)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("使用 \(String(format: "%.6f, %.6f", coordinate.latitude, coordinate.longitude))")
+                                    Text(L10n.text("使用 \(String(format: "%.6f, %.6f", coordinate.latitude, coordinate.longitude))"))
                                         .foregroundStyle(AppTheme.text)
-                                    Text("按 WGS-84 处理").font(.caption).foregroundStyle(AppTheme.secondary)
+                                    Text(L10n.text("按 WGS-84 处理")).font(.caption).foregroundStyle(AppTheme.secondary)
                                 }
                             }
                         }
@@ -67,7 +68,7 @@ struct PlaceSearchSheet: View {
                     Section {
                         HStack(spacing: 10) {
                             ProgressView()
-                            Text("正在搜索…").foregroundStyle(AppTheme.secondary)
+                            Text(L10n.text("正在搜索…")).foregroundStyle(AppTheme.secondary)
                         }
                     }
                 }
@@ -81,7 +82,7 @@ struct PlaceSearchSheet: View {
                 }
 
                 if !model.places.isEmpty {
-                    Section("搜索结果") {
+                    Section(L10n.text("搜索结果")) {
                         ForEach(model.places) { place in
                             HStack(spacing: 6) {
                                 placeRow(title: place.name, detail: place.address,
@@ -94,7 +95,7 @@ struct PlaceSearchSheet: View {
                                         .frame(width: 44, height: 44).contentShape(Rectangle())
                                 }
                                 .buttonStyle(.borderless).tint(AppTheme.accent)
-                                .accessibilityLabel("定位到\(place.name)")
+                                .accessibilityLabel(L10n.text("定位到\(place.name)"))
                                 .accessibilityIdentifier("search.result.\(place.name)")
                                 Button {
                                     model.routeFromCurrentLocation(to: place)
@@ -104,7 +105,7 @@ struct PlaceSearchSheet: View {
                                         .frame(width: 44, height: 44).contentShape(Rectangle())
                                 }
                                 .buttonStyle(.borderless).tint(AppTheme.accent)
-                                .accessibilityLabel("从当前位置生成到\(place.name)的路径")
+                                .accessibilityLabel(L10n.text("从当前位置生成到\(place.name)的路径"))
                                 .accessibilityIdentifier("search.route.\(place.name)")
                             }
                             .disabled(model.routeEditingLocked)
@@ -112,9 +113,9 @@ struct PlaceSearchSheet: View {
                     }
                 }
 
-                Section("收藏") {
+                Section(L10n.text("收藏")) {
                     if model.favorites.isEmpty {
-                        Text("还没有收藏。选中位置后点底部的爱心即可保存。")
+                        Text(L10n.text("还没有收藏。选中位置后点底部的爱心即可保存。"))
                             .font(.footnote)
                             .foregroundStyle(AppTheme.secondary)
                     }
@@ -128,7 +129,7 @@ struct PlaceSearchSheet: View {
                                     Image(systemName: favorite.route == nil ? "mappin" : "point.topleft.down.curvedto.point.bottomright.up")
                                         .foregroundStyle(AppTheme.accent)
                                     placeRow(title: favorite.name,
-                                             detail: favorite.route.map { "轨迹 · \($0.count) 个路径点" } ?? "收藏坐标",
+                                             detail: favorite.route.map { L10n.text("轨迹 · \($0.count) 个路径点") } ?? L10n.text("收藏坐标"),
                                              coordinate: favorite.coordinate)
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
@@ -145,44 +146,44 @@ struct PlaceSearchSheet: View {
                                     .frame(width: 44, height: 44).contentShape(Rectangle())
                             }
                             .buttonStyle(.borderless)
-                            .accessibilityLabel("删除收藏 \(favorite.name)")
+                            .accessibilityLabel(L10n.text("删除收藏 \(favorite.name)"))
                         }
                     }
                 }
 
                 Section {
                     HStack {
-                        TextField("纬度", text: $latitude)
+                        TextField(L10n.text("纬度"), text: $latitude)
                             .keyboardType(.numbersAndPunctuation)
                             .textInputAutocapitalization(.never)
                             .accessibilityIdentifier("search.latitude")
                         Divider().frame(height: 22)
-                        TextField("经度", text: $longitude)
+                        TextField(L10n.text("经度"), text: $longitude)
                             .keyboardType(.numbersAndPunctuation)
                             .textInputAutocapitalization(.never)
                             .accessibilityIdentifier("search.longitude")
                     }
-                    Button("使用这些坐标") {
+                    Button(L10n.text("使用这些坐标")) {
                         guard let parsed = parsedManual else { return }
                         model.setPoint(latitude: parsed.latitude, longitude: parsed.longitude,
-                                       name: "自定义坐标")
+                                       name: L10n.text("自定义坐标"))
                         model.mapRecenterToken += 1
                         dismiss()
                     }
                     .disabled(parsedManual == nil)
                     .accessibilityIdentifier("search.useManual")
                 } header: {
-                    Text("手动输入")
+                    Text(L10n.text("手动输入"))
                 } footer: {
-                    Text("手动输入按 WGS-84 处理；地图点选与搜索结果会自动换算成 WGS-84。")
+                    Text(L10n.text("手动输入按 WGS-84 处理；地图点选与搜索结果会自动换算成 WGS-84。"))
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("选择位置")
+            .navigationTitle(L10n.text("选择位置"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { dismiss() }
+                    Button(L10n.text("完成")) { dismiss() }
                 }
             }
             .onAppear { searchFocused = true }

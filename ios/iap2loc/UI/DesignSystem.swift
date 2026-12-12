@@ -72,6 +72,7 @@ extension View {
 }
 
 private struct GlassSurface<S: Shape>: ViewModifier {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     let shape: S
     let interactive: Bool
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -95,6 +96,7 @@ private struct GlassSurface<S: Shape>: ViewModifier {
 
 /// Group only neighbouring map controls; distant surfaces must not merge across the map.
 struct GlassGroup<Content: View>: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     var spacing: CGFloat = 6
     @ViewBuilder var content: () -> Content
 
@@ -112,16 +114,18 @@ struct GlassGroup<Content: View>: View {
 }
 
 struct StatusPill: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     let text: String
     var color: Color = AppTheme.accent
     var symbol: String? = nil
+    var font: Font = .caption.weight(.semibold)
 
     var body: some View {
         HStack(spacing: 5) {
             if let symbol { Image(systemName: symbol) }
             Text(text)
         }
-        .font(.caption.weight(.semibold))
+        .font(font)
         .foregroundStyle(color)
         .padding(.horizontal, 9)
         .padding(.vertical, 5)
@@ -167,13 +171,14 @@ struct SecondaryActionStyle: ButtonStyle {
 /// Small secondary action inside the map panel: icon + label, no chrome.
 struct QuietActionStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    var horizontalPadding: CGFloat = 14
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.footnote.weight(.semibold))
             .foregroundStyle(AppTheme.text)
-            .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .padding(.horizontal, horizontalPadding)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)
             .background(AppTheme.text.opacity(configuration.isPressed ? 0.14 : 0.07),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .opacity(isEnabled ? 1 : 0.4)
@@ -181,6 +186,7 @@ struct QuietActionStyle: ButtonStyle {
 }
 
 struct MetricView: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     let title: String
     let value: String
     var unit = ""

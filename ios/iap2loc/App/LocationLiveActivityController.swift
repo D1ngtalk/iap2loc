@@ -12,9 +12,13 @@ final class LocationLiveActivityController {
         return driver
     }
     func begin(_ snapshot: LocationStatusSnapshot, desired: Bool, enabled: Bool, foreground: Bool) {
+        var snapshot = snapshot
+        snapshot.languageCode = AppLanguageStore.shared.code
         if #available(iOS 16.2, *) { driver.begin(snapshot, desired: desired, enabled: enabled, foreground: foreground) }
     }
     func synchronize(_ snapshot: LocationStatusSnapshot, desired: Bool, enabled: Bool, foreground: Bool) {
+        var snapshot = snapshot
+        snapshot.languageCode = AppLanguageStore.shared.code
         if #available(iOS 16.2, *) { driver.synchronize(snapshot, desired: desired, enabled: enabled, foreground: foreground) }
     }
 }
@@ -57,7 +61,7 @@ private final class LiveActivityDriver {
                         }
                     }
                 }
-            } catch { Log.warn("实时活动无法启动：\(error.localizedDescription)") }
+            } catch { Log.warn(L10n.text("实时活动无法启动：\(error.localizedDescription)")) }
         }
         synchronize(snapshot, desired: desired, enabled: enabled, foreground: foreground)
     }

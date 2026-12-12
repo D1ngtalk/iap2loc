@@ -5,19 +5,17 @@ import SwiftUI
 
 @MainActor
 final class MapOverlayTests: XCTestCase {
-    func testDisclaimerEndUsesTheVisibleScrollAreaAndTrailingPadding() {
-        XCTAssertFalse(DisclaimerReadingProgress.reachedEnd(contentHeight: 2000, offsetY: 0,
-            viewportHeight: 700, bottomInset: 34), "opening the document is not reading its end")
-        XCTAssertFalse(DisclaimerReadingProgress.reachedEnd(contentHeight: 2000, offsetY: 1300,
-            viewportHeight: 700, bottomInset: 34), "the safe area must not count as visible text")
-        XCTAssertTrue(DisclaimerReadingProgress.reachedEnd(contentHeight: 2000, offsetY: 1314,
-            viewportHeight: 700, bottomInset: 34), "a fully visible end marker needs no extra bounce")
-        XCTAssertTrue(DisclaimerReadingProgress.reachedEnd(contentHeight: 2000, offsetY: 1334,
-            viewportHeight: 700, bottomInset: 34))
-        XCTAssertFalse(DisclaimerReadingProgress.reachedEnd(contentHeight: 0, offsetY: 0,
-            viewportHeight: 700, bottomInset: 0), "an unlaid-out document must not count as read")
-        XCTAssertFalse(DisclaimerReadingProgress.reachedEnd(contentHeight: 2000, offsetY: 2000,
-            viewportHeight: 0, bottomInset: 0))
+    func testDisclaimerEndRequiresTheActualMarkerInsideTheViewport() {
+        let viewport = CGRect(x: 0, y: 100, width: 390, height: 600)
+        XCTAssertFalse(DisclaimerReadingProgress.endMarkerIsVisible(.zero, in: viewport))
+        XCTAssertFalse(DisclaimerReadingProgress.endMarkerIsVisible(
+            CGRect(x: 20, y: 710, width: 200, height: 20), in: viewport))
+        XCTAssertFalse(DisclaimerReadingProgress.endMarkerIsVisible(
+            CGRect(x: 20, y: 690, width: 200, height: 20), in: viewport))
+        XCTAssertTrue(DisclaimerReadingProgress.endMarkerIsVisible(
+            CGRect(x: 20, y: 680, width: 200, height: 20), in: viewport))
+        XCTAssertFalse(DisclaimerReadingProgress.endMarkerIsVisible(
+            CGRect(x: 20, y: 80, width: 200, height: 20), in: viewport))
     }
 
     func testFullPanelRequiresTwoSeparateDownwardPullsAfterReachingTop() {
@@ -166,12 +164,12 @@ final class MapOverlayTests: XCTestCase {
         coordinator.mapView(map, regionDidChangeAnimated: false)
         let near = map.convert(MKCoordinateRegion(ring.boundingMapRect), toRectTo: map).width
         XCTAssertFalse(map.annotations.contains { $0 is TargetAnnotation })
-        XCTAssertTrue(map.accessibilityValue?.contains("随机偏移范围") == true)
+        XCTAssertTrue(map.accessibilityValue?.contains(L10n.text("随机偏移范围")) == true)
         map.setRegion(MKCoordinateRegion(center: point, latitudinalMeters: 10000, longitudinalMeters: 10000), animated: false)
         coordinator.mapViewDidChangeVisibleRegion(map)
         let far = map.convert(MKCoordinateRegion(ring.boundingMapRect), toRectTo: map).width
         XCTAssertEqual(map.annotations.filter { $0 is TargetAnnotation }.count, 1)
-        XCTAssertTrue(map.accessibilityValue?.contains("目标标记") == true)
+        XCTAssertTrue(map.accessibilityValue?.contains(L10n.text("目标标记")) == true)
         coordinator.mapView(map, regionDidChangeAnimated: false)
         XCTAssertEqual(map.annotations.filter { $0 is TargetAnnotation }.count, 1, "camera callbacks must not stack markers")
         map.setRegion(MKCoordinateRegion(center: point, latitudinalMeters: 500, longitudinalMeters: 500), animated: false)

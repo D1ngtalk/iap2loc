@@ -3,11 +3,12 @@ import UIKit
 
 enum ConsolePanelSize: Int, CaseIterable {
     case minimum, half, full
-    var title: String { switch self { case .minimum: return "最小"; case .half: return "半屏"; case .full: return "全屏" } }
+    var title: String { switch self { case .minimum: return L10n.text("最小"); case .half: return L10n.text("半屏"); case .full: return L10n.text("全屏") } }
 }
 
 /// Three content-aware snap points, with a fixed primary action and mode selector.
 struct ControlPanel: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     @ObservedObject var model: AppModel
     @Binding var size: ConsolePanelSize
     var fullHeight: CGFloat
@@ -51,9 +52,9 @@ struct ControlPanel: View {
             .accessibilityElement(children: .contain).accessibilityIdentifier("console.panel")
             .overlay(alignment: .top) { handle }
             .onPreferenceChange(PanelMeasurements.self) { measurements in
-                if let value = measurements[.summary], value > 0 { collapsedHeight = value + 40 }
-                if let value = measurements[.details], value > 0 { detailsHeight = value }
-                if let value = measurements[.overview], value > 0 { overviewHeight = value }
+                if let value = measurements[.summary], value > 0, abs(collapsedHeight - value - 40) > 0.5 { collapsedHeight = value + 40 }
+                if let value = measurements[.details], value > 0, abs(detailsHeight - value) > 0.5 { detailsHeight = value }
+                if let value = measurements[.overview], value > 0, abs(overviewHeight - value) > 0.5 { overviewHeight = value }
             }
             .onChange(of: size) { _ in topPullState = PanelTopPullState() }
     }
@@ -131,9 +132,9 @@ struct ControlPanel: View {
             .gesture(drag.exclusively(before: TapGesture().onEnded { setSize(size == .minimum ? .half : .minimum) }))
             .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
             .accessibilityAction { setSize(size == .minimum ? .half : .minimum) }
-            .accessibilityAction(named: Text("展开到全屏")) { setSize(.full) }
-            .accessibilityAction(named: Text("展开到半屏")) { setSize(.half) }
-            .accessibilityLabel(size == .minimum ? "展开控制面板" : "收起控制面板")
+            .accessibilityAction(named: Text(L10n.text("展开到全屏"))) { setSize(.full) }
+            .accessibilityAction(named: Text(L10n.text("展开到半屏"))) { setSize(.half) }
+            .accessibilityLabel(size == .minimum ? L10n.text("展开控制面板") : L10n.text("收起控制面板"))
             .accessibilityValue(size.title).accessibilityIdentifier("console.panel.toggle")
     }
     private func setSize(_ value: ConsolePanelSize) {
@@ -181,10 +182,10 @@ struct ControlPanel: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(model.currentFavorite == nil ? (model.draft.mode == .path ? "收藏整条轨迹" : "收藏当前坐标") : "已收藏，再点一次取消收藏")
-                .accessibilityValue(model.currentFavorite == nil ? "未收藏" : "已收藏")
+                .accessibilityLabel(model.currentFavorite == nil ? (model.draft.mode == .path ? L10n.text("收藏整条轨迹") : L10n.text("收藏当前坐标")) : L10n.text("已收藏，再点一次取消收藏"))
+                .accessibilityValue(model.currentFavorite == nil ? L10n.text("未收藏") : L10n.text("已收藏"))
                 .accessibilityIdentifier("console.favorite")
-                .buttonHint(model.currentFavorite == nil ? (model.draft.mode == .path ? "收藏整条轨迹" : "收藏当前坐标") : "再点一次取消收藏") { model.showToast($0) }
+                .buttonHint(model.currentFavorite == nil ? (model.draft.mode == .path ? L10n.text("收藏整条轨迹") : L10n.text("收藏当前坐标")) : L10n.text("再点一次取消收藏")) { model.showToast($0) }
 
                 Button(action: onClear) {
                     Image(systemName: "xmark.circle.fill")
@@ -194,22 +195,22 @@ struct ControlPanel: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("清除目标位置")
+                .accessibilityLabel(L10n.text("清除目标位置"))
                 .accessibilityIdentifier("console.target.clear")
                 .disabled(model.routeEditingLocked)
-                .buttonHint("清除当前目标") { model.showToast($0) }
+                .buttonHint(L10n.text("清除当前目标")) { model.showToast($0) }
             }
         }
     }
 
     private var targetTitle: String {
-        guard model.targetSelected else { return "未选择位置" }
+        guard model.targetSelected else { return L10n.text("未选择位置") }
         if let name = model.targetName, !name.isEmpty { return name }
-        return model.draft.mode == .path ? "路径目标" : "已选择位置"
+        return model.draft.mode == .path ? L10n.text("路径目标") : L10n.text("已选择位置")
     }
 
     private var targetDetail: String {
-        guard model.targetSelected else { return "轻点地图或搜索地点" }
+        guard model.targetSelected else { return L10n.text("轻点地图或搜索地点") }
         let point = model.draft.mode == .path
             ? (model.route.first?.point ?? GeoPoint(model.target.latitude, model.target.longitude))
             : GeoPoint(model.target.latitude, model.target.longitude)
@@ -224,9 +225,9 @@ struct ControlPanel: View {
             VStack(spacing: 4) {
                 HStack(spacing: 8) {
                     ProgressView().tint(AppTheme.accent)
-                    Text("正在启动定位…").font(.subheadline.weight(.semibold))
+                    Text(L10n.text("正在启动定位…")).font(.subheadline.weight(.semibold))
                 }
-                Button("取消启动", role: .cancel) { model.stopLocation() }
+                Button(L10n.text("取消启动"), role: .cancel) { model.stopLocation() }
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .accessibilityIdentifier("console.cancel")
             }
@@ -236,7 +237,7 @@ struct ControlPanel: View {
             HStack(spacing: 10) {
                 ProgressView()
                     .tint(AppTheme.text)
-                Text("正在停止…")
+                Text(L10n.text("正在停止…"))
                     .font(.headline)
                     .foregroundStyle(AppTheme.text)
             }
@@ -248,16 +249,17 @@ struct ControlPanel: View {
             if model.draft.mode == .path {
                 HStack(spacing: 10) {
                     Button { model.togglePathMovement() } label: {
-                        Label(model.pathMovementPaused ? "继续移动" : "暂停移动",
+                        Label(model.pathMovementPaused ? L10n.text("继续移动") : L10n.text("暂停移动"),
                               systemImage: model.pathMovementPaused ? "play.fill" : "pause.fill")
                             .font(.headline).foregroundStyle(AppTheme.onAccent)
                             .frame(maxWidth: .infinity, minHeight: 32)
                     }
                     .locationActionStyle()
                     .accessibilityIdentifier("console.path.pause")
-                    .buttonHint("仅暂停路径前进，定位连接保持运行") { model.showToast($0) }
+                    .buttonHint(L10n.text("仅暂停路径前进，定位连接保持运行")) { model.showToast($0) }
                     stopButton
                 }
+                .labelStyle(ConsoleActionLabelStyle(titleHeight: 44))
             } else { stopButton }
 
         case .idle, .failed:
@@ -268,7 +270,7 @@ struct ControlPanel: View {
                     model.startLocation()
                 }
             } label: {
-                Label(model.locationState.isFailed ? "重新连接" : "启动定位", systemImage: "play.fill")
+                Label(model.locationState.isFailed ? L10n.text("重新连接") : L10n.text("启动定位"), systemImage: "play.fill")
                     .font(.headline)
                     .foregroundStyle(canStartLocation ? AppTheme.onAccent : AppTheme.secondary)
                     .frame(maxWidth: .infinity, minHeight: 32)
@@ -276,7 +278,7 @@ struct ControlPanel: View {
             .locationActionStyle(enabled: canStartLocation)
             .disabled(!canStartLocation)
             .accessibilityIdentifier("console.start")
-            .buttonHint("启动定位，路径在系统采信后开始前进") { model.showToast($0) }
+            .buttonHint(L10n.text("启动定位，路径在系统采信后开始前进")) { model.showToast($0) }
         }
     }
 
@@ -286,13 +288,13 @@ struct ControlPanel: View {
 
     private var stopButton: some View {
         Button { model.stopLocation() } label: {
-            Label("停止定位", systemImage: "stop.fill")
+            Label(L10n.text("停止定位"), systemImage: "stop.fill")
                 .font(.headline).foregroundStyle(AppTheme.onAccent)
                 .frame(maxWidth: .infinity, minHeight: 32)
         }
         .locationActionStyle(destructive: true)
         .accessibilityIdentifier("console.stop")
-        .buttonHint("停止定位并结束配件会话") { model.showToast($0) }
+        .buttonHint(L10n.text("停止定位并结束配件会话")) { model.showToast($0) }
     }
 
     // MARK: - Expanded details
@@ -306,29 +308,30 @@ struct ControlPanel: View {
             }
             HStack(spacing: 8) {
                 Button(action: onConfig) {
-                    Label("定位参数", systemImage: "slider.horizontal.3")
+                    Label(L10n.text("定位参数"), systemImage: "slider.horizontal.3")
                 }
-                .buttonStyle(QuietActionStyle())
+                .buttonStyle(QuietActionStyle(horizontalPadding: 8))
                 .accessibilityIdentifier("console.config")
-                .buttonHint("编辑完整定位参数") { model.showToast($0) }
+                .buttonHint(L10n.text("编辑完整定位参数")) { model.showToast($0) }
 
                 if model.draft.mode == .path {
-                    Button(action: onImportGPX) { Label("导入 GPX", systemImage: "square.and.arrow.down") }
-                        .buttonStyle(QuietActionStyle())
+                    Button(action: onImportGPX) { Label(L10n.text("导入 GPX"), systemImage: "square.and.arrow.down") }
+                        .buttonStyle(QuietActionStyle(horizontalPadding: 8))
                         .accessibilityIdentifier("console.gpx")
                         .disabled(model.routeEditingLocked)
-                        .buttonHint("导入 GPX 路径文件") { model.showToast($0) }
+                        .buttonHint(L10n.text("导入 GPX 路径文件")) { model.showToast($0) }
                     Button(action: onRoute) {
-                        Label("编辑路径", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
+                        Label(L10n.text("编辑路径"), systemImage: "point.topleft.down.curvedto.point.bottomright.up")
                     }
-                    .buttonStyle(QuietActionStyle())
+                    .buttonStyle(QuietActionStyle(horizontalPadding: 8))
                     .accessibilityIdentifier("console.route")
                     .disabled(model.routeEditingLocked)
-                    .buttonHint("查看和编辑路径点") { model.showToast($0) }
+                    .buttonHint(L10n.text("查看和编辑路径点")) { model.showToast($0) }
                 }
             }
+            .labelStyle(ConsoleActionLabelStyle())
             if typeSize.isAccessibilitySize && model.targetSelected {
-                Button(action: onFavorite) { Label(model.currentFavorite == nil ? (model.draft.mode == .path ? "收藏整条轨迹" : "收藏当前坐标") : "已收藏", systemImage: model.currentFavorite == nil ? "heart" : "heart.fill") }
+                Button(action: onFavorite) { Label(model.currentFavorite == nil ? (model.draft.mode == .path ? L10n.text("收藏整条轨迹") : L10n.text("收藏当前坐标")) : L10n.text("已收藏"), systemImage: model.currentFavorite == nil ? "heart" : "heart.fill") }
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .accessibilityIdentifier("console.favorite")
             }
@@ -336,10 +339,10 @@ struct ControlPanel: View {
     }
 
     private var modePicker: some View {
-        NativeSegmentPicker(options: [("单点", TargetMode.point), ("路径", .path)],
+        NativeSegmentPicker(options: [(L10n.text("单点"), TargetMode.point), (L10n.text("路径"), .path)],
                             selection: Binding(get: { model.draft.mode }, set: { model.setMode($0) }),
                             identifier: "console.mode", locked: model.modeSwitchLocked,
-                            onLockedTap: { model.showToast("请停止定位再更改模式") })
+                            onLockedTap: { model.showToast(L10n.text("请停止定位再更改模式")) })
             .frame(maxWidth: .infinity).frame(height: 34).padding(3)
     }
 
@@ -358,8 +361,8 @@ struct ControlPanel: View {
     private var pointOverview: some View {
         VStack(spacing: 10) {
             HStack(spacing: 10) {
-                metric("海拔", model.targetSelected ? model.altitudeDisplay : "—", id: "console.metric.altitude")
-                metric("精度", model.targetSelected ? model.accuracyDisplay : "—", id: "console.metric.accuracy")
+                metric(L10n.text("海拔"), model.targetSelected ? model.altitudeDisplay : "—", id: "console.metric.altitude")
+                metric(L10n.text("精度"), model.targetSelected ? model.accuracyDisplay : "—", id: "console.metric.accuracy")
             }
             LocationQuickControls(model: model, previousRadius: $previousRadius, offsetEnabled: $offsetEnabled,
                                   showsOffset: true, showsParameters: false, showsOffsetSeparator: false)
@@ -383,9 +386,9 @@ struct ControlPanel: View {
     private var pathOverview: some View {
         VStack(spacing: 10) {
             HStack(spacing: 10) {
-                metric("路径点", "\(model.route.count)")
-                metric("总长", model.target.routeLengthMeters.distanceText)
-                metric("到达时间", model.pathArrivalText, id: "console.metric.arrival")
+                metric(L10n.text("路径点"), "\(model.route.count)", id: "console.metric.points")
+                metric(L10n.text("总长"), model.target.routeLengthMeters.distanceText, id: "console.metric.length")
+                metric(L10n.text("到达时间"), model.pathArrivalText, id: "console.metric.arrival")
             }
             PathProgressControls(model: model)
         }
@@ -416,6 +419,31 @@ struct ControlPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(id.isEmpty ? "console.metric.\(title)" : id)
+    }
+}
+
+/// Center the whole icon-and-title group in its content area, with the icon on the left.
+private struct ConsoleActionLabelStyle: LabelStyle {
+    @ScaledMetric(relativeTo: .body) private var iconHeight: CGFloat = 18
+    @ScaledMetric(relativeTo: .footnote) private var titleHeight: CGFloat = 36
+
+    init(titleHeight: CGFloat = 36) {
+        _titleHeight = ScaledMetric(wrappedValue: titleHeight, relativeTo: .footnote)
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .center, spacing: 6) {
+            configuration.icon
+                .font(.body)
+                .frame(width: iconHeight, height: iconHeight)
+                .accessibilityHidden(true)
+            configuration.title
+                .multilineTextAlignment(.leading)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, minHeight: titleHeight, alignment: .center)
+        .padding(.vertical, 4)
     }
 }
 
@@ -450,6 +478,7 @@ struct PanelTopPullState {
 /// Observe the existing scroll pan; adding a competing SwiftUI drag can interrupt the native
 /// Liquid Glass tracking on segmented controls, switches and sliders inside the scroll view.
 private struct PanelScrollObserver: UIViewRepresentable {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     var enabled: Bool
     var onPull: (Bool, CGPoint) -> Void
     func makeUIView(context: Context) -> PullObserverView { PullObserverView(frame: .zero) }
@@ -534,6 +563,7 @@ private final class PanelPullTouchObserver: UIGestureRecognizer {
 
 /// Keep the system segmented-control tracking and glass thumb, without disabling locked taps.
 struct NativeSegmentPicker<Value: Equatable>: UIViewRepresentable {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     let options: [(title: String, value: Value)]
     @Binding var selection: Value
     let identifier: String
@@ -548,6 +578,9 @@ struct NativeSegmentPicker<Value: Equatable>: UIViewRepresentable {
     }
     func updateUIView(_ control: ModeSegmentedControl, context: Context) {
         context.coordinator.parent = self
+        for index in options.indices where control.titleForSegment(at: index) != options[index].title {
+            control.setTitle(options[index].title, forSegmentAt: index)
+        }
         // The system owns the thumb while tracking. Periodic location publications must not
         // reset its in-flight selection before touch-up delivers valueChanged.
         context.coordinator.synchronizeSelection(on: control)

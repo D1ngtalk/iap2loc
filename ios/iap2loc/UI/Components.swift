@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct SectionCard<Content: View>: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     let title: String
     @ViewBuilder var content: Content
 
@@ -20,6 +21,7 @@ struct SectionCard<Content: View>: View {
 }
 
 struct ValueRow: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     let label: String
     let value: String
     var mono = false
@@ -51,6 +53,7 @@ struct ValueRow: View {
 }
 
 struct NumberField: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     let title: String
     var placeholder = ""
     @Binding var text: String
@@ -78,6 +81,7 @@ struct NumberField: View {
 }
 
 struct StageBadge: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     let stage: SessionStage
 
     private var color: Color {
@@ -96,6 +100,7 @@ struct StageBadge: View {
 }
 
 struct StatusDot: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     let ok: Bool
     var body: some View {
         Circle()
@@ -106,6 +111,7 @@ struct StatusDot: View {
 }
 
 struct ToastBanner: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     let text: String
 
     var body: some View {
@@ -122,6 +128,7 @@ struct ToastBanner: View {
 }
 
 struct HintText: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     let text: String
     init(_ text: String) { self.text = text }
 
@@ -143,4 +150,28 @@ extension Double {
 
 extension Date {
     var shortTimeText: String { Log.format(self) }
+}
+
+/// Format the full log only after an explicit export, never while a settings list is rendering.
+struct LogExportButton<Label: View>: View {
+    @ViewBuilder var label: () -> Label
+    @State private var export: LogExport?
+
+    var body: some View {
+        Button { export = LogExport(text: Log.exportText()) } label: { label() }
+            .sheet(item: $export) { export in LogShareSheet(text: export.text) }
+    }
+}
+
+private struct LogExport: Identifiable {
+    let id = UUID()
+    let text: String
+}
+
+private struct LogShareSheet: UIViewControllerRepresentable {
+    let text: String
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [text], applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

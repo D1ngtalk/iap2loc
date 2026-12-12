@@ -7,11 +7,11 @@ enum LocationRunState: Equatable {
 
     var title: String {
         switch self {
-        case .idle: return "未启动"
-        case .preparing: return "启动中"
-        case .running: return "定位中"
-        case .stopping: return "停止中"
-        case .failed: return "连接异常"
+        case .idle: return L10n.text("未启动")
+        case .preparing: return L10n.text("启动中")
+        case .running: return L10n.text("定位中")
+        case .stopping: return L10n.text("停止中")
+        case .failed: return L10n.text("连接异常")
         }
     }
 
@@ -28,11 +28,11 @@ enum AccessoryLinkState: Equatable {
 
     var title: String {
         switch self {
-        case .unavailable: return "端点不可用"
-        case .idle: return "未连接"
-        case let .connecting(stage): return stage == .connecting ? "连接中" : stage.text
-        case .ready: return "已连接"
-        case .failed: return "连接失败"
+        case .unavailable: return L10n.text("端点不可用")
+        case .idle: return L10n.text("未连接")
+        case let .connecting(stage): return stage == .connecting ? L10n.text("连接中") : stage.text
+        case .ready: return L10n.text("已连接")
+        case .failed: return L10n.text("连接失败")
         }
     }
 
@@ -43,13 +43,13 @@ enum AccessoryStateResolver {
     static func resolve(desired: Bool, unavailable: String?, snapshots: [SessionSnapshot]) -> AccessoryLinkState {
         if let unavailable, !unavailable.isEmpty { return .unavailable(unavailable) }
         guard let first = snapshots.first else { return .idle }
-        if first.authenticationFailed { return .failed("MFi 认证被拒绝，请检查身份材料") }
-        if first.identification == .rejected { return .failed("配件身份被拒绝，请检查配件配置") }
+        if first.authenticationFailed { return .failed(L10n.text("MFi 认证被拒绝，请检查身份材料")) }
+        if first.identification == .rejected { return .failed(L10n.text("配件身份被拒绝，请检查配件配置")) }
         if first.stage == .authenticating && !first.hasIdentity {
-            return .failed("未配置 MFi 身份，请在设置中导入私钥与证书")
+            return .failed(L10n.text("未配置 MFi 身份，请在设置中导入私钥与证书"))
         }
         switch first.stage {
-        case .failed: return .failed(first.error ?? "链路中断")
+        case .failed: return .failed(first.error ?? L10n.text("链路中断"))
         case .streaming, .waitingSubscription: return .ready
         case .stopped: return .idle
         case .connecting, .link, .identifying, .authenticating: return .connecting(first.stage)
@@ -82,7 +82,7 @@ final class AccessorySessionDriver: AccessorySessionManaging {
     func open(rate: Int, completion: @escaping () -> Void) {
         // Read UI-owned preferences before handing work to the serial queue.
         let options = settings.virtualAccessoryOptions
-        let request = RunRequest(label: "虚拟配件", rate: rate, identityDirectory: nil,
+        let request = RunRequest(label: L10n.text("虚拟配件"), rate: rate, identityDirectory: nil,
                                  transportComponent: .usb, profile: profile(),
                                  makeTransport: { try VirtualAccessory.makeTransport(options: options) })
         queue.async { [manager] in
@@ -133,7 +133,7 @@ final class AccessoryCoordinator: ObservableObject {
                      profile: @escaping () -> AccessoryProfile) {
         self.init(driver: AccessorySessionDriver(manager: manager, settings: settings, profile: profile),
                   unavailableReason: {
-                      VirtualAccessory.isAvailable ? nil : (VirtualAccessory.loadError ?? "当前系统不支持虚拟配件端点")
+                      VirtualAccessory.isAvailable ? nil : (VirtualAccessory.loadError ?? L10n.text("当前系统不支持虚拟配件端点"))
                   }, startReporting: { if settings.keepAlive { reporter.start() } },
                   stopReporting: { reporter.stop() })
     }
@@ -184,7 +184,7 @@ final class AccessoryCoordinator: ObservableObject {
             self.operationPending = false
             self.location = .idle
             self.link = .idle
-            Log.info("[配件管理] 定位已停止，虚拟配件已释放")
+            Log.info(L10n.text("[配件管理] 定位已停止，虚拟配件已释放"))
         }
     }
 
@@ -218,7 +218,7 @@ final class AccessoryCoordinator: ObservableObject {
             guard let self, self.generation == token else { return }
             self.operationPending = false
         }
-        Log.info("[配件管理] 创建虚拟配件连接（尝试 \(retryCount + 1)）")
+        Log.info(L10n.text("[配件管理] 创建虚拟配件连接（尝试 \(retryCount + 1)）"))
     }
 
     func refresh(snapshots: [SessionSnapshot]) {
@@ -230,12 +230,13 @@ final class AccessoryCoordinator: ObservableObject {
             if cancelScheduledRetry != nil { generation = UUID() }
             cancelRetry()
             if snapshots.first?.subscribed == true {
-                retryCount = 0
-                diagnostic = nil
-                location = .running
+                if retryCount != 0 { retryCount = 0 }
+                if diagnostic != nil { diagnostic = nil }
+                if location != .running { location = .running }
             } else {
-                location = .preparing
-                diagnostic = "配件已连接，等待系统订阅定位数据"
+                if location != .preparing { location = .preparing }
+                let message = L10n.text("配件已连接，等待系统订阅定位数据")
+                if diagnostic != message { diagnostic = message }
             }
         case let .failed(message):
             if snapshots.first?.authenticationFailed == true || snapshots.first?.identification == .rejected ||
@@ -246,9 +247,9 @@ final class AccessoryCoordinator: ObservableObject {
             }
         case let .unavailable(message): fail(message, unavailable: true)
         case .connecting:
-            location = .preparing
+            if location != .preparing { location = .preparing }
         case .idle:
-            scheduleRetry(after: "虚拟配件连接已结束")
+            scheduleRetry(after: L10n.text("虚拟配件连接已结束"))
         }
     }
 
@@ -263,19 +264,19 @@ final class AccessoryCoordinator: ObservableObject {
         diagnostic = message
         stopReporting()
         driver.close(completion: {})
-        Log.error("[配件管理] \(message)")
+        Log.error(L10n.text("[配件管理] \(message)"))
     }
 
     private func scheduleRetry(after message: String) {
         guard cancelScheduledRetry == nil else { return }
         guard retryCount < Self.maxRetries else {
-            fail("重试 \(Self.maxRetries) 次后仍失败：\(message)")
+            fail(L10n.text("重试 \(Self.maxRetries) 次后仍失败：\(message)"))
             return
         }
         retryCount += 1
         location = .preparing
-        diagnostic = "连接失败，正在重试（\(retryCount)/\(Self.maxRetries)）"
-        Log.warn("[配件管理] \(diagnostic ?? "")：\(message)")
+        diagnostic = L10n.text("连接失败，正在重试（\(retryCount)/\(Self.maxRetries)）")
+        Log.warn(L10n.text("[配件管理] \(diagnostic ?? "")：\(message)"))
         let token = generation
         cancelScheduledRetry = schedule(Double(retryCount) * 1.5) { [weak self] in
             guard let self, self.generation == token, self.wantsLocation, !self.terminalFailure else { return }

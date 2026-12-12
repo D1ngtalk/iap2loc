@@ -10,7 +10,7 @@ struct MapDatum: Equatable {
     private(set) var confirmedProjection: Projection?
     var projection: Projection { confirmedProjection ?? .wgs84 }
     var policyDescription: String {
-        confirmedProjection.map { "自动（已验证 \($0.rawValue)）" } ?? "自动（等待地图坐标验证）"
+        confirmedProjection.map { L10n.text("自动（已验证 \($0.rawValue)）") } ?? L10n.text("自动（等待地图坐标验证）")
     }
 
     /// Pair near-simultaneous fixes. A stationary accessory target also permits MapKit's slower

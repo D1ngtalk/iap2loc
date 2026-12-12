@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct AppearanceSettings: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     @ObservedObject var settings: AppSettings
     var body: some View {
         Form {
@@ -14,9 +15,10 @@ struct AppearanceSettings: View {
                         }.frame(minHeight: 32).contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("appearance." + appearance.rawValue)
-                    .accessibilityValue(settings.appearance == appearance ? "已选择" : "")
+                    .accessibilityValue(settings.appearance == appearance ? L10n.text("已选择") : "")
                 }
-            } footer: { Text("跟随系统会自动切换浅色与深色外观。") }
-        }.settingsCanvas().navigationTitle("外观")
+                .id(appLanguage.code)
+            } footer: { Text(L10n.text("跟随系统会自动切换浅色与深色外观。")) }
+        }.settingsCanvas().navigationTitle(L10n.text("外观"))
     }
 }

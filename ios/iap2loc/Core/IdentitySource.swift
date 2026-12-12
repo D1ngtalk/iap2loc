@@ -32,10 +32,10 @@ enum IdentitySource {
 
         if let directory, !directory.isEmpty {
             let url = URL(fileURLWithPath: directory)
-            return ResolvedIdentity(signer: try MfiSigner.load(directory: url), description: "文件 \(url.path)")
+            return ResolvedIdentity(signer: try MfiSigner.load(directory: url), description: L10n.text("文件 \(url.path)"))
         }
 
-        return ResolvedIdentity(signer: nil, description: "无")
+        return ResolvedIdentity(signer: nil, description: L10n.text("无"))
     }
 
     static func prime() {

@@ -2,6 +2,7 @@ import SwiftUI
 
 /// 快捷区编辑同一份已应用草稿；完整参数页仍可启用随机海拔和随机精度。
 struct LocationQuickControls: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     @ObservedObject var model: AppModel
     @Binding var previousRadius: Double
     @Binding var offsetEnabled: Bool
@@ -17,9 +18,9 @@ struct LocationQuickControls: View {
                 if showsOffsetSeparator { Divider().overlay(AppTheme.separator) }
             }
             if showsParameters {
-                parameter("海拔", key: \.altitude, random: model.draft.jitterAltitude,
+                parameter(L10n.text("海拔"), key: \.altitude, random: model.draft.jitterAltitude,
                           result: model.target.resolvedAltitude, id: "altitude")
-                parameter("精度", key: \.accuracy, random: model.draft.jitterAccuracy,
+                parameter(L10n.text("精度"), key: \.accuracy, random: model.draft.jitterAccuracy,
                           result: model.target.resolvedAccuracy, id: "accuracy")
             }
         }
@@ -32,15 +33,15 @@ struct LocationQuickControls: View {
                            random: Bool, result: Double?, id: String) -> some View {
         let automatic = id == "accuracy" && model.accuracyIsAutomatic
         let displayed = random ? result.map { String(format: "%.1f m", $0) } ?? "—"
-            : automatic ? "自动" : String(format: "%.1f m", Double(model.draft[keyPath: key]) ?? 0)
+            : automatic ? L10n.text("自动") : String(format: "%.1f m", Double(model.draft[keyPath: key]) ?? 0)
         let value = HStack(spacing: 2) {
-            adjustmentButton("减少\(title)", symbol: "minus", id: "\(id).decrease", enabled: !random) {
+            adjustmentButton(L10n.text("减少\(title)"), symbol: "minus", id: "\(id).decrease", enabled: !random) {
                 model.adjustQuickValue(key, increase: false)
             }
             Text(displayed).font(QuickControlType.value).foregroundStyle(AppTheme.text)
                 .lineLimit(1).minimumScaleFactor(0.65).frame(minWidth: 72).offset(x: 8)
                 .accessibilityIdentifier("console.quick.\(id).value")
-            adjustmentButton("增加\(title)", symbol: "plus", id: "\(id).increase", enabled: !random) {
+            adjustmentButton(L10n.text("增加\(title)"), symbol: "plus", id: "\(id).increase", enabled: !random) {
                 model.adjustQuickValue(key, increase: true)
             }
         }
@@ -61,30 +62,30 @@ struct LocationQuickControls: View {
 
     private var offset: some View {
         VStack(spacing: 8) {
-            AlignedSwitch("随机偏移", identifier: "console.quick.randomOffset", isOn: Binding(get: { offsetEnabled }, set: {
+            AlignedSwitch(L10n.text("随机偏移"), identifier: "console.quick.randomOffset", isOn: Binding(get: { offsetEnabled }, set: {
                 offsetEnabled = $0
                 model.setQuickParameter(\.jitter, value: $0 ? previousRadius : 0)
             }))
             .font(.subheadline.weight(.semibold))
             if offsetEnabled {
                 HStack {
-                    Text("偏移半径").font(.subheadline).foregroundStyle(AppTheme.secondary)
+                    Text(L10n.text("偏移半径")).font(.subheadline).foregroundStyle(AppTheme.secondary)
                     Spacer(minLength: 4)
                     Text(String(format: "%.1f m", radius))
                         .font(.system(.subheadline, design: .monospaced).weight(.semibold))
                         .accessibilityIdentifier("console.quick.jitter.value")
                 }
                 HStack(spacing: 4) {
-                    adjustmentButton("减小偏移半径", symbol: "minus", id: "jitter.decrease", alignment: .leading) {
+                    adjustmentButton(L10n.text("减小偏移半径"), symbol: "minus", id: "jitter.decrease", alignment: .leading) {
                         setRadius(radius - 5)
                     }
                     Slider(value: Binding(get: { min(50, radius) }, set: { setRadius($0) }),
                            in: 0...50, step: 1)
-                        .tint(AppTheme.accent).accessibilityLabel("偏移半径")
+                        .tint(AppTheme.accent).accessibilityLabel(L10n.text("偏移半径"))
                         .accessibilityValue(String(format: "%.1f m", radius))
-                        .accessibilityHint("快捷调整范围为 0 到 50 米")
+                        .accessibilityHint(L10n.text("快捷调整范围为 0 到 50 米"))
                         .accessibilityIdentifier("console.quick.jitter")
-                    adjustmentButton("增大偏移半径", symbol: "plus", id: "jitter.increase") {
+                    adjustmentButton(L10n.text("增大偏移半径"), symbol: "plus", id: "jitter.increase") {
                         setRadius(radius + 5)
                     }
                 }
@@ -122,6 +123,7 @@ struct LocationQuickControls: View {
 
 /// Separate the native switch from its label so its intrinsic trailing edge aligns with other controls.
 struct AlignedSwitch: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     let title: String
     @Binding var isOn: Bool
     let identifier: String

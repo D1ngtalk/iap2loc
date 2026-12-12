@@ -323,9 +323,9 @@ final class LocationSession {
         }
 
         let bearing = Geo.bearing(from, to)
-        Log.info("位置跳变 \(Nmea.fixed(distance / 1000, 1)) km，该帧按 " +
+        Log.info(L10n.text("位置跳变 \(Nmea.fixed(distance / 1000, 1)) km，该帧按 ") +
                  "\(Nmea.fixed(LocationSession.jumpSpeedMetresPerSecond, 0)) m/s、" +
-                 "航向 \(Nmea.fixed(bearing, 0))° 上报")
+                 L10n.text("航向 \(Nmea.fixed(bearing, 0))° 上报"))
         return (LocationSession.jumpSpeedMetresPerSecond, bearing)
     }
 

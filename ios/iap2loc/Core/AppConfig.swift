@@ -78,7 +78,7 @@ final class AppConfig {
                 config.favorites = list.compactMap { AppConfig.readFavorite($0) }
             }
         } catch {
-            Log.warn("配置文件无法读取，改用默认值：\(error.localizedDescription)")
+            Log.warn(L10n.text("配置文件无法读取，改用默认值：\(error.localizedDescription)"))
         }
         return config
     }
@@ -102,9 +102,9 @@ final class AppConfig {
             accessory.adapterAddress = AccessoryProfile.randomAdapterAddress(localAdapter)
         }
 
-        Log.info("配置 \(file.path)")
+        Log.info(L10n.text("配置 \(file.path)"))
         let profile = effectiveProfileLocked()
-        Log.info("配件身份 \(profile.serial)，蓝牙地址 \(profile.adapterAddress ?? "本机")")
+        Log.info(L10n.text("配件身份 \(profile.serial)，蓝牙地址 \(profile.adapterAddress ?? L10n.text("本机"))"))
         saveLocked()
     }
 
@@ -188,7 +188,7 @@ final class AppConfig {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try data.write(to: file, options: .atomic)
         } catch {
-            Log.warn("配置保存失败（\(file.path)）：\(error.localizedDescription)")
+            Log.warn(L10n.text("配置保存失败（\(file.path)）：\(error.localizedDescription)"))
         }
     }
 
@@ -319,5 +319,5 @@ final class AppConfig {
 enum ConfigError: LocalizedError {
     case notAnObject
 
-    var errorDescription: String? { "配置格式无效，请选择桌面版或 iOS 导出的 iap2loc.json。" }
+    var errorDescription: String? { L10n.text("配置格式无效，请选择桌面版或 iOS 导出的 iap2loc.json。") }
 }

@@ -3,7 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>zh_CN</string>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array><string>en</string><string>zh-Hans</string></array>
 	<key>CFBundleDisplayName</key>
 	<string>iap2loc</string>
 	<key>CFBundleExecutable</key>
@@ -24,6 +26,8 @@
 	<string>$(IAP2LOC_DISPLAY_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>CFBundleURLTypes</key>
@@ -31,11 +35,11 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>用于把目标位置定位到当前所在处，并校验 iPhone 是否已经采用本配件上报的定位。</string>
+	<string>Use your current location as a target and check whether iPhone has adopted the accessory's location.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>在其他 App 或锁屏时保持虚拟配件连接，持续向系统发送定位。</string>
+	<string>Keep the virtual accessory connected and continue sending location while using other apps or when the screen is locked.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>用于连接本地测试服务。</string>
+	<string>Connect to local test services.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIBackgroundModes</key>

@@ -150,7 +150,7 @@ final class AccessoryCoordinatorTests: XCTestCase {
         snapshot.hasIdentity = false
         c.refresh(snapshots: [snapshot])
         guard case let .failed(message) = c.location else { return XCTFail("expected missing identity failure") }
-        XCTAssertTrue(message.contains("设置"))
+        XCTAssertTrue(message.contains(L10n.text("设置")))
         XCTAssertFalse(h.reporting)
         XCTAssertEqual(h.driver.closes, 1)
         XCTAssertTrue(h.jobs.isEmpty)

@@ -4,11 +4,14 @@ import Foundation
 enum LocationStatus: String, Codable, CaseIterable {
     case effective, ineffective, stopped, unauthenticated
     var title: String {
+        localizedTitle()
+    }
+    func localizedTitle(languageCode: String? = nil) -> String {
         switch self {
-        case .effective: return "已生效"
-        case .ineffective: return "未生效"
-        case .stopped: return "未启动"
-        case .unauthenticated: return "未认证"
+        case .effective: return L10n.text("已生效", languageCode: languageCode)
+        case .ineffective: return L10n.text("未生效", languageCode: languageCode)
+        case .stopped: return L10n.text("未启动", languageCode: languageCode)
+        case .unauthenticated: return L10n.text("未认证", languageCode: languageCode)
         }
     }
     var symbol: String {
@@ -25,6 +28,7 @@ struct LocationStatusSnapshot: Codable, Hashable {
     var status: LocationStatus
     var observedAt: Date
     var validUntil: Date?
+    var languageCode: String? = nil
 
     /// A suspended process cannot promise continued adoption. Expire the confirmation on the
     /// lock screen even when no further app callback can execute.

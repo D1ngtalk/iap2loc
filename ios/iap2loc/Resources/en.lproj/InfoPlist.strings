@@ -1,0 +1,3 @@
+"NSLocationWhenInUseUsageDescription" = "Use your current location as a target and check whether iPhone has adopted the accessory's location.";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "Keep the virtual accessory connected and continue sending location while using other apps or when the screen is locked.";
+"NSLocalNetworkUsageDescription" = "Connect to local test services.";

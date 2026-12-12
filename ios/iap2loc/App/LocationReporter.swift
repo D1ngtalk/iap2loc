@@ -47,7 +47,7 @@ final class LocationReporter: NSObject, ObservableObject, CLLocationManagerDeleg
             manager.requestWhenInUseAuthorization()
         } else {
             fixRequested = false
-            detail = "定位权限已关闭，请在系统设置中允许 iap2loc 使用定位"
+            detail = L10n.text("定位权限已关闭，请在系统设置中允许 iap2loc 使用定位")
         }
     }
 
@@ -82,7 +82,7 @@ final class LocationReporter: NSObject, ObservableObject, CLLocationManagerDeleg
             history.clear()
             lastLocation = nil
             producedByAccessory = nil
-            detail = "定位权限已关闭，请在系统设置中允许 iap2loc 使用定位"
+            detail = L10n.text("定位权限已关闭，请在系统设置中允许 iap2loc 使用定位")
         }
         updateMonitoring()
     }

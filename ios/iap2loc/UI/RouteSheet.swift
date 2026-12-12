@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 /// Path mode's second half: import GPX, adjust speed and loop, and inspect or delete vertices.
 /// Selecting points still happens on the map, which stays visible behind the sheet.
 struct RouteSheet: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
 
@@ -13,51 +14,51 @@ struct RouteSheet: View {
         NavigationStack {
             List {
                 Section {
-                    LabeledContent("路径点", value: "\(model.route.count)")
-                    LabeledContent("总长", value: model.target.routeLengthMeters.distanceText)
-                    LabeledContent("已走", value: model.target.pathTravelledMeters.distanceText)
+                    LabeledContent(L10n.text("路径点"), value: "\(model.route.count)")
+                    LabeledContent(L10n.text("总长"), value: model.target.routeLengthMeters.distanceText)
+                    LabeledContent(L10n.text("已走"), value: model.target.pathTravelledMeters.distanceText)
                     if model.target.pathTimed {
-                        LabeledContent("GPX 时长", value: hms(model.target.pathDurationSeconds))
+                        LabeledContent(L10n.text("GPX 时长"), value: hms(model.target.pathDurationSeconds))
                     }
                 }
 
                 Section {
                     if !model.target.pathTimed {
-                        LabeledContent("速度 km/h") {
+                        LabeledContent(L10n.text("速度 km/h")) {
                             TextField("5", text: $model.draft.pathSpeedKmh)
                                 .keyboardType(.decimalPad)
                                 .multilineTextAlignment(.trailing)
                                 .font(.body.monospacedDigit())
-                                .accessibilityLabel("路径速度")
+                                .accessibilityLabel(L10n.text("路径速度"))
                         }
                     }
-                    Toggle("循环", isOn: $model.draft.pathLoop)
+                    Toggle(L10n.text("循环"), isOn: $model.draft.pathLoop)
                 } header: {
-                    Text("回放")
+                    Text(L10n.text("回放"))
                 } footer: {
                     Text(model.target.pathTimed
-                         ? "这条路径带 GPX 时间戳，按录制节奏回放。"
-                         : "地图上轻点添加路径点，长按已有路径点可删除。")
+                         ? L10n.text("这条路径带 GPX 时间戳，按录制节奏回放。")
+                         : L10n.text("地图上轻点添加路径点，长按已有路径点可删除。"))
                 }
 
-                Section("操作") {
+                Section(L10n.text("操作")) {
                     Button {
                         showGPX = true
                     } label: {
-                        Label("导入 GPX", systemImage: "doc.badge.plus")
+                        Label(L10n.text("导入 GPX"), systemImage: "doc.badge.plus")
                     }
                     .accessibilityIdentifier("route.import")
                     .disabled(model.routeEditingLocked)
 
-                    Button("撤销上一次路径操作") { model.undoRoutePoint() }
+                    Button(L10n.text("撤销上一次路径操作")) { model.undoRoutePoint() }
                         .disabled(model.routeEditingLocked || (model.routeUndoCount == 0 && !model.fittingRoute))
 
-                    Button("清空路径", role: .destructive) { model.clearRoute() }
+                    Button(L10n.text("清空路径"), role: .destructive) { model.clearRoute() }
                         .disabled(model.routeEditingLocked || model.route.isEmpty)
                 }
 
                 if !model.route.isEmpty {
-                    Section("路径点") {
+                    Section(L10n.text("路径点")) {
                         ForEach(Array(model.route.indices.prefix(200)), id: \.self) { index in
                             let vertex = model.route[index]
                             HStack(spacing: 10) {
@@ -81,18 +82,18 @@ struct RouteSheet: View {
                                         .foregroundStyle(AppTheme.error)
                                 }
                                 .buttonStyle(.borderless)
-                                .accessibilityLabel("删除第 \(index + 1) 个路径点")
+                                .accessibilityLabel(L10n.text("删除第 \(index + 1) 个路径点"))
                                 .disabled(model.routeEditingLocked)
                             }
                         }
                     }
                 }
             }
-            .navigationTitle("路径")
+            .navigationTitle(L10n.text("路径"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") {
+                    Button(L10n.text("完成")) {
                         model.applyDraft()
                         dismiss()
                     }
@@ -108,7 +109,7 @@ struct RouteSheet: View {
                         model.mapRecenterToken += 1
                     }
                 case let .failure(error):
-                    model.showToast("导入失败：\(error.localizedDescription)")
+                    model.showToast(L10n.text("导入失败：\(error.localizedDescription)"))
                 }
             }
         }

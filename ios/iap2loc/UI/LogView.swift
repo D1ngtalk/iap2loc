@@ -1,20 +1,32 @@
 import SwiftUI
 
+private enum LogFilter: String, CaseIterable {
+    case all, errors, protocolEvents
+    var title: String {
+        switch self {
+        case .all: return L10n.text("全部")
+        case .errors: return L10n.text("异常")
+        case .protocolEvents: return L10n.text("协议")
+        }
+    }
+}
+
 struct LogView: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     @State private var lines: [LogLine] = []
     @State private var lastId = 0
     @State private var follow = true
     @State private var timer: Timer?
     @State private var query = ""
-    @State private var filter = "全部"
+    @State private var filter = LogFilter.all
     @State private var showActions = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var visibleLines: [LogLine] {
         lines.filter { line in
-            let matchesLevel = filter == "全部" ||
-                (filter == "异常" && ["warn", "error"].contains(line.level)) ||
-                (filter == "协议" && ["trace", "step"].contains(line.level))
+            let matchesLevel = filter == .all ||
+                (filter == .errors && ["warn", "error"].contains(line.level)) ||
+                (filter == .protocolEvents && ["trace", "step"].contains(line.level))
             return matchesLevel && (query.isEmpty || line.text.localizedCaseInsensitiveContains(query) ||
                                     line.level.localizedCaseInsensitiveContains(query))
         }
@@ -64,13 +76,13 @@ struct LogView: View {
                 .overlay(alignment: .top) { Rectangle().fill(AppTheme.separator).frame(height: 1) }
             }
             .background(AppTheme.background)
-            .navigationTitle("日志")
+            .navigationTitle(L10n.text("日志"))
             .navigationBarTitleDisplayMode(.large)
-            .searchable(text: $query, prompt: "搜索内容、路径或等级")
+            .searchable(text: $query, prompt: L10n.text("搜索内容、路径或等级"))
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { follow.toggle() } label: {
-                        Label(follow ? "暂停滚动" : "恢复跟随", systemImage: follow ? "pause" : "play")
+                        Label(follow ? L10n.text("暂停滚动") : L10n.text("恢复跟随"), systemImage: follow ? "pause" : "play")
                     }
                     .accessibilityIdentifier("logs.follow")
                 }
@@ -78,7 +90,7 @@ struct LogView: View {
                     Button { showActions = true } label: {
                         Image(systemName: "ellipsis.circle")
                     }
-                    .accessibilityLabel("日志操作")
+                    .accessibilityLabel(L10n.text("日志操作"))
                 }
             }
             .sheet(isPresented: $showActions) { logActions }
@@ -94,8 +106,8 @@ struct LogView: View {
         NavigationStack {
             Form {
                 Section {
-                    ShareLink(item: Log.exportText()) {
-                        Label("导出全部日志", systemImage: "square.and.arrow.up")
+                    LogExportButton {
+                        Label(L10n.text("导出全部日志"), systemImage: "square.and.arrow.up")
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     Button(role: .destructive) {
@@ -103,21 +115,21 @@ struct LogView: View {
                         lastId = Log.snapshot().last?.id ?? 0
                         showActions = false
                     } label: {
-                        Label("清空显示", systemImage: "trash")
+                        Label(L10n.text("清空显示"), systemImage: "trash")
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 } header: {
-                    Text("导出与清理")
+                    Text(L10n.text("导出与清理"))
                 } footer: {
-                    Text("清空仅移除当前显示。导出会保留缓冲区内的完整日志，包含筛选之外的记录。")
+                    Text(L10n.text("清空仅移除当前显示。导出会保留缓冲区内的完整日志，包含筛选之外的记录。"))
                 }
             }
             .settingsCanvas()
-            .navigationTitle("日志操作")
+            .navigationTitle(L10n.text("日志操作"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { showActions = false }
+                    Button(L10n.text("完成")) { showActions = false }
                 }
             }
         }
@@ -126,10 +138,10 @@ struct LogView: View {
     }
 
     private var footerStatus: some View {
-        Label(follow ? "自动跟随最新记录" : "已暂停滚动 · 日志仍在记录", systemImage: follow ? "arrow.down.to.line" : "pause")
+        Label(follow ? L10n.text("自动跟随最新记录") : L10n.text("已暂停滚动 · 日志仍在记录"), systemImage: follow ? "arrow.down.to.line" : "pause")
     }
 
-    private var retentionText: some View { Text("最多显示 800 条") }
+    private var retentionText: some View { Text(L10n.text("最多显示 800 条")) }
 
     private var controls: some View {
         VStack(spacing: 10) {
@@ -141,10 +153,10 @@ struct LogView: View {
                 }
             }
             HStack {
-                Text("\(visibleLines.count) / \(lines.count) 条")
+                Text(L10n.text("\(visibleLines.count) / \(lines.count) 条"))
                     .font(.caption2.monospacedDigit())
                 Spacer()
-                Label(follow ? "实时跟随" : "已暂停",
+                Label(follow ? L10n.text("实时跟随") : L10n.text("已暂停"),
                       systemImage: follow ? "waveform" : "pause.fill")
                     .font(.caption2)
                     .foregroundStyle(follow ? AppTheme.success : AppTheme.warning)
@@ -157,19 +169,22 @@ struct LogView: View {
     }
 
     private var levelPicker: some View {
-        Picker("日志筛选", selection: $filter) {
-            Text("全部").tag("全部")
-            Text("异常").tag("异常")
-            Text("协议").tag("协议")
+        Picker(L10n.text("日志筛选"), selection: $filter) {
+            ForEach(LogFilter.allCases, id: \.self) { filter in
+                Text(filter.title).tag(filter)
+            }
         }
+        .accessibilityIdentifier("logs.filter")
+        // Rebuild only the native picker's cached labels; the filter binding and log buffer live above it.
+        .id(appLanguage.code)
     }
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 12) {
             Image(systemName: "terminal").font(.largeTitle).foregroundStyle(AppTheme.cyan)
-            Text(query.isEmpty && filter == "全部" ? "等待新的事件" : "没有匹配的记录")
+            Text(query.isEmpty && filter == .all ? L10n.text("等待新的事件") : L10n.text("没有匹配的记录"))
                 .font(.headline).foregroundStyle(AppTheme.text)
-            Text("配件连接与定位上报的真实事件将显示在这里。导出操作会保留完整缓冲日志。")
+            Text(L10n.text("配件连接与定位上报的真实事件将显示在这里。导出操作会保留完整缓冲日志。"))
                 .font(.subheadline).foregroundStyle(AppTheme.secondary)
         }
         .padding(.vertical, 48)
@@ -192,6 +207,7 @@ struct LogView: View {
 }
 
 private struct LogEntryView: View {
+    @ObservedObject private var appLanguage = AppLanguageStore.shared
     let line: LogLine
     @State private var expanded = false
 
@@ -225,7 +241,7 @@ private struct LogEntryView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if isLong {
                     Button { expanded.toggle() } label: {
-                        Label(expanded ? "收起日志" : "展开完整日志（\(line.text.count) 字符）",
+                        Label(expanded ? L10n.text("收起日志") : L10n.text("展开完整日志（\(line.text.count) 字符）"),
                               systemImage: expanded ? "chevron.up" : "chevron.down")
                             .font(.caption.weight(.medium))
                             .foregroundStyle(AppTheme.cyan)
