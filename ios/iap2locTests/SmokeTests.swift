@@ -5,6 +5,57 @@ import Combine
 /// Proves the test bundle is hosted by the app and can reach its symbols.
 final class SmokeTests: XCTestCase {
     @MainActor
+    func testSlowSessionSamplingLeavesTheMainThreadResponsiveAndDoesNotQueuePolls() async {
+        let started = expectation(description: "background sampling started")
+        let heartbeat = expectation(description: "main thread remains responsive")
+        let finished = expectation(description: "sample delivered")
+        let release = DispatchSemaphore(value: 0)
+        let sampler = SessionSnapshotSampler {
+            XCTAssertFalse(Thread.isMainThread)
+            started.fulfill()
+            _ = release.wait(timeout: .now() + 5)
+            return []
+        }
+        var completions = 0
+        sampler.sample { _ in
+            XCTAssertTrue(Thread.isMainThread)
+            completions += 1
+            finished.fulfill()
+        }
+        for _ in 0..<10 { sampler.sample { _ in XCTFail("a pending sample must coalesce later polls") } }
+        DispatchQueue.main.async { heartbeat.fulfill() }
+        await fulfillment(of: [started, heartbeat], timeout: 2)
+        XCTAssertEqual(completions, 0)
+        release.signal()
+        await fulfillment(of: [finished], timeout: 2)
+        XCTAssertEqual(completions, 1)
+    }
+
+    @MainActor
+    func testPointSelectionNeverSeedsAnEmptyRoute() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(documentsDirectory: directory, startServices: false)
+        model.setPoint(latitude: 31, longitude: 121, name: "Point selection")
+        model.setMode(.path)
+        XCTAssertTrue(model.route.isEmpty)
+        XCTAssertFalse(model.targetSelected)
+        XCTAssertNil(model.targetName)
+        model.addRoutePoint(latitude: 32, longitude: 122)
+        model.addRoutePoint(latitude: 32.01, longitude: 122.01)
+        let route = model.route
+        model.setMode(.point)
+        XCTAssertTrue(model.targetSelected)
+        XCTAssertEqual(model.target.latitude, 31)
+        XCTAssertEqual(model.target.longitude, 121)
+        XCTAssertEqual(model.targetName, "Point selection")
+        model.setMode(.path)
+        XCTAssertEqual(model.route, route)
+        XCTAssertEqual(model.route.first?.point, GeoPoint(32, 122))
+    }
+
+    @MainActor
     func testIdleRefreshDoesNotRepublishUnchangedSnapshots() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

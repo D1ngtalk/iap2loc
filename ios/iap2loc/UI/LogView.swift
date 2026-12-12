@@ -106,7 +106,7 @@ struct LogView: View {
         NavigationStack {
             Form {
                 Section {
-                    ShareLink(item: Log.exportText()) {
+                    LogExportButton {
                         Label(L10n.text("导出全部日志"), systemImage: "square.and.arrow.up")
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }

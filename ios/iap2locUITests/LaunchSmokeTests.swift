@@ -2,6 +2,29 @@ import XCTest
 
 /// Default CI checks only startup and the three main destinations; detailed cases require debug.
 final class LaunchSmokeTests: XCTestCase {
+    func testPointSelectionDoesNotBecomeARoutePoint() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["-onboardingDone", "YES", "-AppleLanguages", "(en)",
+                               "-AppleLocale", "en_US", "-appLanguage", "en"]
+        app.launch()
+        let start = app.buttons["console.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 15))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.34)).tap()
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: start)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
+        let coordinate = app.staticTexts["console.target.coordinates"].label
+        let mode = app.segmentedControls["console.mode"]
+        mode.buttons["Route"].tap()
+        XCTAssertTrue(app.staticTexts["console.target.title"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["console.target.title"].label, "No Location Selected")
+        XCTAssertFalse(start.isEnabled)
+        mode.buttons["Point"].tap()
+        XCTAssertTrue(start.isEnabled)
+        XCTAssertEqual(app.staticTexts["console.target.coordinates"].label, coordinate)
+    }
+
     func testAAOnboardingDisclaimerAndStatusPage() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait

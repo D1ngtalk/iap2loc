@@ -2,10 +2,18 @@ import SwiftUI
 
 struct RootView: View {
     @ObservedObject private var appLanguage = AppLanguageStore.shared
-    @EnvironmentObject private var model: AppModel
+    let model: AppModel
+    @ObservedObject private var settings: AppSettings
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selected = 0
+    @State private var toast: String?
+    @State private var showOnboarding = false
+
+    init(model: AppModel) {
+        self.model = model
+        self.settings = model.settings
+    }
 
     var body: some View {
         // Native TabView on purpose: on iOS 26 SwiftUI renders the system Liquid Glass tab bar and
@@ -26,16 +34,19 @@ struct RootView: View {
         }
         .onOpenURL { url in if url.scheme == "iap2loc" { selected = 0 } }
         .tint(AppTheme.accent)
-        .preferredColorScheme(model.settings.appearance.colorScheme)
+        .preferredColorScheme(settings.appearance.colorScheme)
         .overlay(alignment: .bottom) {
-            if let toast = model.toast {
+            if let toast {
                 ToastBanner(text: toast)
                     .padding(.bottom, 76)
                     .allowsHitTesting(false)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: model.toast)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: toast)
+        // Packet counters and live fixes belong to the console, not the TabView/navigation tree.
+        .onReceive(model.$toast.removeDuplicates()) { toast = $0 }
+        .onReceive(model.$showOnboarding.removeDuplicates()) { showOnboarding = $0 }
         .onAppear { model.setSceneActive(scenePhase == .active) }
         .onReceive(appLanguage.$selection.dropFirst()) { _ in
             // Only refresh presentation; never touch the accessory lifecycle or target.
@@ -48,7 +59,7 @@ struct RootView: View {
             if phase == .active { model.resumeIfNeeded() }
         }
         .sheet(isPresented: Binding(
-            get: { model.showOnboarding && !model.settings.onboardingDone },
+            get: { showOnboarding && !settings.onboardingDone },
             set: { model.showOnboarding = $0 }
         )) {
             OnboardingView(onFinish: {

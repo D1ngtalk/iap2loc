@@ -58,6 +58,30 @@ struct SessionSnapshot: Identifiable, Equatable {
     }
 }
 
+/// Link status can wait for a transport write's lock. Never sample it on the UI thread,
+/// and allow only one pending read so a slow endpoint cannot build a polling backlog.
+@MainActor
+final class SessionSnapshotSampler {
+    private let queue = DispatchQueue(label: "iap2.ui-session-snapshots", qos: .utility)
+    private let read: () -> [SessionSnapshot]
+    private var pending = false
+
+    init(read: @escaping () -> [SessionSnapshot]) { self.read = read }
+
+    func sample(completion: @escaping ([SessionSnapshot]) -> Void) {
+        guard !pending else { return }
+        pending = true
+        queue.async { [read] in
+            let snapshots = read()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.pending = false
+                completion(snapshots)
+            }
+        }
+    }
+}
+
 /// What the editor shows. Text fields keep strings so a half-typed number never moves the target.
 struct TargetDraft {
     var mode: TargetMode = .point
@@ -129,9 +153,10 @@ final class AppModel: ObservableObject {
 
     @Published var draft = TargetDraft()
     @Published var route: [RouteVertex] = [] {
-        didSet { cachedMapRoute = nil }
+        didSet { cachedMapRoute = nil; cachedPlaybackPath = nil }
     }
     private var cachedMapRoute: [CLLocationCoordinate2D]?
+    private var cachedPlaybackPath: RoutePath?
     /// Reproject only after a route edit or coordinate-policy change, never per animation frame.
     var mapRouteCoordinates: [CLLocationCoordinate2D] {
         if let cachedMapRoute { return cachedMapRoute }
@@ -183,6 +208,9 @@ final class AppModel: ObservableObject {
     @Published var searchError: String?
 
     private var refreshTimer: Timer?
+    private lazy var sessionSampler = SessionSnapshotSampler { [manager] in
+        manager.list().map(SessionSnapshot.init)
+    }
     private var toastWork: DispatchWorkItem?
     private var pendingFavoriteRemoval: (id: String, date: Date)?
     private var homeApplied = false
@@ -211,7 +239,8 @@ final class AppModel: ObservableObject {
         let remaining = max(0, target.routeLengthMeters - target.pathTravelledMeters)
         if remaining < 0.1 { return 0 }
         if target.pathTimed {
-            let path = RoutePath(route)
+            let path = cachedPlaybackPath ?? RoutePath(route)
+            cachedPlaybackPath = path
             return max(0, path.durationSeconds - path.time(atDistance: target.pathTravelledMeters))
         }
         // The core correctly reports zero instantaneous speed while awaiting activation.
@@ -358,14 +387,21 @@ final class AppModel: ObservableObject {
         // The console shows the location state; the coordinator publishes the accessory state, so
         // forward its changes instead of polling it into a second copy.
         for publisher in [settings.objectWillChange.eraseToAnyPublisher(),
-                          identity.objectWillChange.eraseToAnyPublisher(),
-                          reporter.objectWillChange.eraseToAnyPublisher()] {
+                          identity.objectWillChange.eraseToAnyPublisher()] {
             publisher.receive(on: RunLoop.main).sink { [weak self] _ in
                 self?.refreshMapDatum()
                 self?.updateLocationStatus()
                 self?.objectWillChange.send()
             }.store(in: &cancellables)
         }
+        // One Core Location callback writes several @Published fields. Its history still records
+        // every raw fix immediately; only the redundant UI notifications are coalesced.
+        reporter.objectWillChange.debounce(for: .milliseconds(16), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.refreshMapDatum()
+                self?.updateLocationStatus()
+                self?.objectWillChange.send()
+            }.store(in: &cancellables)
         accessory.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
             self?.objectWillChange.send()
             self?.updateLocationStatus()
@@ -431,8 +467,14 @@ final class AppModel: ObservableObject {
     func refresh() {
         let nextTarget = manager.target.snapshot()
         if nextTarget != target { target = nextTarget }
-        let nextSessions = manager.list().map(SessionSnapshot.init)
-        if nextSessions != sessions { sessions = nextSessions }
+        sessionSampler.sample { [weak self] nextSessions in
+            guard let self else { return }
+            // A stop/reconnect may have replaced the sampled sessions while their reads waited.
+            guard self.manager.list().map(\.id) == nextSessions.map(\.id) else { return }
+            if nextSessions != self.sessions { self.sessions = nextSessions }
+            self.accessory.refresh(snapshots: nextSessions)
+            self.updateLocationStatus()
+        }
         refreshMapDatum()
         finishDeviceCameraRequest()
 
@@ -464,7 +506,6 @@ final class AppModel: ObservableObject {
             mapRecenterToken += 1
         }
 
-        accessory.refresh(snapshots: sessions)
         updateLocationStatus()
     }
 
@@ -780,12 +821,6 @@ final class AppModel: ObservableObject {
         endRouteSeek()
         if mode != draft.mode { invalidateRouteRequest() }
         draft.mode = mode
-        if mode == .path && route.isEmpty && pointTargetSelected {
-            recordRouteEdit()
-            route = [RouteVertex(GeoPoint(target.latitude, target.longitude))]
-            mapRouteSelections = mapTargetSelection.map { [0: $0] } ?? [:]
-            routeDirty = true
-        }
         targetName = mode == .point ? pointTargetName : routeTargetName
         targetSelected = mode == .point ? pointTargetSelected : !route.isEmpty
         if !targetSelected && accessory.isLocationDesired { accessory.stopLocation() }

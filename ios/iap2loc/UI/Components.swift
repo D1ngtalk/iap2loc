@@ -151,3 +151,27 @@ extension Double {
 extension Date {
     var shortTimeText: String { Log.format(self) }
 }
+
+/// Format the full log only after an explicit export, never while a settings list is rendering.
+struct LogExportButton<Label: View>: View {
+    @ViewBuilder var label: () -> Label
+    @State private var export: LogExport?
+
+    var body: some View {
+        Button { export = LogExport(text: Log.exportText()) } label: { label() }
+            .sheet(item: $export) { export in LogShareSheet(text: export.text) }
+    }
+}
+
+private struct LogExport: Identifiable {
+    let id = UUID()
+    let text: String
+}
+
+private struct LogShareSheet: UIViewControllerRepresentable {
+    let text: String
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [text], applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}

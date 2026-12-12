@@ -85,7 +85,7 @@ struct SettingsView: View {
                     Button { showHelp = true } label: {
                         SettingsLinkLabel(title: L10n.text("使用说明"), detail: L10n.text("连接流程与常见问题"), symbol: "book")
                     }
-                    ShareLink(item: Log.exportText()) {
+                    LogExportButton {
                         SettingsLinkLabel(title: L10n.text("导出日志"), detail: L10n.text("分享完整事件记录"), symbol: "square.and.arrow.up")
                     }
                 }

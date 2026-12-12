@@ -7,7 +7,7 @@ struct Iap2LocApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            RootView(model: model)
                 .environmentObject(model)
                 .environment(\.locale, language.locale)
         }
