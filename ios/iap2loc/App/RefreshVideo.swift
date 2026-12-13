@@ -106,22 +106,32 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
         }
     }
 
-    func pictureInPictureControllerDidStartPictureInPicture(_ pip: AVPictureInPictureController) {
-        guard controller === pip else { return }
-        started = true
-        // Keep the source attached, outside the visible area while PiP owns playback.
-        layer.frame.origin.y = -size.height - 10
-        Log.info("PiP started")
+    nonisolated func pictureInPictureControllerDidStartPictureInPicture(_ pip: AVPictureInPictureController) {
+        let id = ObjectIdentifier(pip)
+        Task { @MainActor [weak self] in
+            guard let self, let current = self.controller, ObjectIdentifier(current) == id else { return }
+            self.started = true
+            // Keep the source attached while PiP owns playback.
+            self.layer.frame.origin.y = -self.size.height - 10
+            Log.info("PiP started")
+        }
     }
 
-    func pictureInPictureController(_ pip: AVPictureInPictureController,
-                                    failedToStartPictureInPictureWithError error: Error) {
+    nonisolated func pictureInPictureController(_ pip: AVPictureInPictureController,
+                                                failedToStartPictureInPictureWithError error: Error) {
         Log.warn("PiP: \(error.localizedDescription)")
-        stop()
+        releasePlayer(ObjectIdentifier(pip))
     }
 
-    func pictureInPictureControllerDidStopPictureInPicture(_ pip: AVPictureInPictureController) {
-        if controller === pip { stop() }
+    nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ pip: AVPictureInPictureController) {
+        releasePlayer(ObjectIdentifier(pip))
+    }
+
+    private nonisolated func releasePlayer(_ id: ObjectIdentifier) {
+        Task { @MainActor [weak self] in
+            guard let self, let current = self.controller, ObjectIdentifier(current) == id else { return }
+            self.stop()
+        }
     }
 
     // A live status feed has no seekable history.
