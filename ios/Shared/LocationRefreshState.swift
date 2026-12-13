@@ -65,11 +65,13 @@ struct DisableServicesAlerts {
         due = phase == .disableServices ? now.addingTimeInterval(immediate ? 4 : 2.5) : nil
     }
 
-    mutating func takeIfDue(at now: Date) -> Bool {
+    mutating func takeIfDue(at now: Date, previewEnded: Bool? = nil) -> Bool {
         guard let due, now >= due else { return false }
         self.due = nil
         // Do not replay missed alerts after a long suspension.
         guard now.timeIntervalSince(due) < 3 else { return false }
+        // A successful transient request replaces the repeat sequence.
+        if let previewEnded { return previewEnded }
         isReminder = firstSent
         if !firstSent { self.due = now.addingTimeInterval(4) }
         firstSent = true

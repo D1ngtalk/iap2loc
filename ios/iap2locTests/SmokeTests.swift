@@ -5,6 +5,17 @@ import SwiftUI
 
 /// Proves the test bundle is hosted by the app and can reach its symbols.
 final class SmokeTests: XCTestCase {
+    func testTransientPreviewSuppressesConflictingAlerts() {
+        XCTAssertFalse(RefreshExperiment.localNotifications)
+        let now = Date()
+        for ended in [true, false] {
+            var alerts = DisableServicesAlerts()
+            alerts.reset(for: .disableServices, immediate: false, now: now)
+            XCTAssertEqual(alerts.takeIfDue(at: now.addingTimeInterval(2.5), previewEnded: ended), ended)
+            XCTAssertFalse(alerts.takeIfDue(at: now.addingTimeInterval(6.5), previewEnded: true))
+        }
+    }
+
     func testDisableAlertsRepeatOnceAndExpireOnTransition() {
         let start = Date()
         var alerts = DisableServicesAlerts()

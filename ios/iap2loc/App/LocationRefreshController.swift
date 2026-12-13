@@ -3,6 +3,7 @@ import Combine
 import CoreLocation
 import UIKit
 import UserNotifications
+import ActivityKit
 
 enum LocationSettingsShortcut {
     static let installURL = URL(string: "https://www.icloud.com/shortcuts/53090711dfc74f57a1d9d41d1c81cf18")!
@@ -28,7 +29,9 @@ final class LocationRefreshController: ObservableObject {
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     private var foreground = true
     private var finishedAt: Date?
-    private let notifications = RefreshNotifications()
+    private let notifications = RefreshExperiment.localNotifications ? RefreshNotifications() : nil
+    private var transient: RefreshPreview?
+    private var awaitingShortcut = false
     private var disableAlerts = DisableServicesAlerts()
 
     var presentation: LocationRefreshPresentation? {
@@ -42,7 +45,13 @@ final class LocationRefreshController: ObservableObject {
         self.model = model; self.defaults = defaults
         state = defaults.data(forKey: Self.storageKey).flatMap { try? JSONDecoder().decode(LocationRefreshState.self, from: $0) }
             ?? LocationRefreshState()
-        notifications.onOpenSettings = { [weak self] in self?.openSettings() }
+        notifications?.onOpenSettings = { [weak self] in self?.openSettings() }
+        if notifications == nil {
+            let ids = [RefreshNotifications.reminderID]
+            let center = UNUserNotificationCenter.current()
+            center.removePendingNotificationRequests(withIdentifiers: ids)
+            center.removeDeliveredNotifications(withIdentifiers: ids)
+        }
     }
 
     private var starting = false
@@ -54,7 +63,7 @@ final class LocationRefreshController: ObservableObject {
             diagnostic = L10n.text("请先启动定位，再刷新系统定位。")
             return
         }
-        let permitted = await notifications.requestPermission()
+        let permitted = await notifications?.requestPermission() ?? true
         guard model?.hasRunningSession == true else { return }
         if let promptURL, model?.currentRefreshURL != promptURL { return }
         diagnostic = permitted ? nil : L10n.text("通知未获允许；后台时间不足时，请返回应用继续查看刷新步骤。")
@@ -62,6 +71,18 @@ final class LocationRefreshController: ObservableObject {
         update(next, alert: false)
         acquireBackgroundTime()
         startPolling()
+        if #available(iOS 18.0, *), let model, model.hasRefreshActivity, foreground {
+            var snapshot = model.statusStore.snapshot
+            snapshot.languageCode = AppLanguageStore.shared.code
+            snapshot.refresh = next.presentation
+            transient = TransientRefreshPrompt(snapshot: snapshot)
+        }
+        if transient != nil {
+            awaitingShortcut = true
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard awaitingShortcut, !Task.isCancelled, foreground, state.phase.isActive,
+                  model?.hasRunningSession == true else { return }
+        }
         openSettings()
     }
 
@@ -71,6 +92,10 @@ final class LocationRefreshController: ObservableObject {
     }
 
     func openSettings() {
+        awaitingShortcut = false
+        if state.phase == .disableServices {
+            disableAlerts.reset(for: state.phase, immediate: false)
+        }
         if state.phase.isActive { acquireBackgroundTime(); startPolling() }
         UIApplication.shared.open(LocationSettingsShortcut.runURL) { [weak self] opened in
             guard !opened else { return }
@@ -136,12 +161,16 @@ final class LocationRefreshController: ObservableObject {
         if next != state {
             update(next, alert: next.phase != .verifying)
         } else if next.phase == .disableServices, servicesEnabled, !backgroundPaused,
-                  model?.hasRunningSession == true, disableAlerts.takeIfDue(at: now) {
+                  model?.hasRunningSession == true,
+                  disableAlerts.takeIfDue(at: now, previewEnded: transient?.hasEnded) {
             model?.refreshActivityForLocationRefresh(alert: true)
         }
     }
 
     private func update(_ next: LocationRefreshState, alert: Bool) {
+        if !next.phase.isActive { awaitingShortcut = false }
+        transient?.end()
+        transient = nil
         disableAlerts.reset(for: next.phase, immediate: alert)
         state = next
         if let data = try? JSONEncoder().encode(next) { defaults.set(data, forKey: Self.storageKey) }
@@ -152,7 +181,7 @@ final class LocationRefreshController: ObservableObject {
             backgroundPaused = false
         }
         model?.refreshActivityForLocationRefresh(alert: alert)
-        notifications.update(next, hasActivity: model?.hasRefreshActivity == true)
+        notifications?.update(next, hasActivity: model?.hasRefreshActivity == true)
     }
 
     private func acquireBackgroundTime() {
@@ -162,13 +191,13 @@ final class LocationRefreshController: ObservableObject {
             guard let self else { return }
             self.backgroundPaused = true
             self.timer?.cancel(); self.timer = nil
-            self.notifications.backgroundExpired(self.state)
+            self.notifications?.backgroundExpired(self.state)
             self.endBackgroundTime()
         }
         if backgroundTask == .invalid && !foreground {
             backgroundPaused = true
             timer?.cancel(); timer = nil
-            notifications.backgroundExpired(state)
+            notifications?.backgroundExpired(state)
         }
     }
 
@@ -181,11 +210,65 @@ final class LocationRefreshController: ObservableObject {
     deinit { timer?.cancel() }
 }
 
+enum RefreshExperiment {
+    static let localNotifications = false
+}
+
+@MainActor
+private protocol RefreshPreview {
+    var hasEnded: Bool { get }
+    func end()
+}
+
+/// Separate from the session activity so leaving the app cannot end normal status updates.
+@available(iOS 18.0, *)
+@MainActor
+private final class TransientRefreshPrompt: RefreshPreview {
+    private let activity: Activity<LocationActivityAttributes>
+    private let snapshot: LocationStatusSnapshot
+
+    var hasEnded: Bool {
+        activity.activityState == .ended || activity.activityState == .dismissed
+    }
+
+    init?(snapshot: LocationStatusSnapshot) {
+        self.snapshot = snapshot
+        do {
+            let created = try Activity<LocationActivityAttributes>.request(
+                attributes: LocationActivityAttributes(),
+                content: ActivityContent(state: snapshot, staleDate: nil),
+                pushType: nil, style: .transient)
+            activity = created
+            let start = Date()
+            Log.info("Refresh: transient activity requested")
+            Task {
+                for await state in created.activityStateUpdates {
+                    if state == .ended || state == .dismissed {
+                        Log.info("Refresh: transient \(state) after \(Int(Date().timeIntervalSince(start) * 1000)) ms")
+                        break
+                    }
+                }
+            }
+        } catch {
+            Log.warn("Refresh: transient request failed: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    func end() {
+        guard !hasEnded else { return }
+        Task { [activity, snapshot] in
+            await activity.end(ActivityContent(state: snapshot, staleDate: nil), dismissalPolicy: .immediate)
+        }
+    }
+}
+
 @MainActor
 private final class RefreshNotifications: NSObject, UNUserNotificationCenterDelegate {
     var onOpenSettings: (() -> Void)?
     private let center = UNUserNotificationCenter.current()
-    private let identifier = "iap2loc.location-refresh.reminder"
+    static let reminderID = "iap2loc.location-refresh.reminder"
+    private let identifier = RefreshNotifications.reminderID
 
     override init() {
         super.init()
