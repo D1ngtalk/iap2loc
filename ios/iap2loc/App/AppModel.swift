@@ -159,7 +159,9 @@ final class AppModel: ObservableObject {
         guard hasRunningSession, draft.mode == .path, locationStatus == .effective,
               url.pathComponents.dropFirst().first == activitySession else { return }
         if url.host == "speed" {
-            showActivitySpeed = true
+            if ["plus", "minus"].contains(url.lastPathComponent) {
+                adjustActivitySpeed(session: activitySession, increase: url.lastPathComponent == "plus")
+            } else { showActivitySpeed = true }
         } else if url.host == "playback", ["pause", "resume"].contains(url.lastPathComponent),
                   pathMovementPaused != (url.lastPathComponent == "pause") {
             togglePathMovement()
@@ -179,20 +181,40 @@ final class AppModel: ObservableObject {
         if snapshot.status == .effective {
             if draft.mode == .path {
                 let fraction = target.routeLengthMeters > 0 ? target.pathTravelledMeters / target.routeLengthMeters : 0
+                let speed = target.pathTimed ? (sentFrame?.speedMps ?? 0) * 3.6 : (Double(draft.pathSpeedKmh) ?? 0)
+                let range = pathSpeedProfile.range
                 snapshot.route = .init(progress: Int((min(1, max(0, fraction)) * 100).rounded()),
                                        arrival: pathArrivalText,
-                                       speedKmh: pathMovementPaused ? 0 : Int((target.resolvedPathSpeedMps * 3.6).rounded()),
-                                       paused: pathMovementPaused, session: activitySession)
+                                       speedKmh: Int(speed.rounded()),
+                                       paused: pathMovementPaused, session: activitySession,
+                                       canDecrease: !target.pathTimed && speed > range.lowerBound,
+                                       canIncrease: !target.pathTimed && speed < range.upperBound)
             } else if let point = sentPoint {
+                snapshot.accuracy = sentFrame?.accuracy
+                snapshot.altitude = sentFrame?.altitude
                 snapshot.coordinates = String(format: "%.6f, %.6f", point.latitude, point.longitude)
             }
         }
         return snapshot
     }
 
+    private func adjustActivitySpeed(session: String, increase: Bool) {
+        guard activitySession == session, hasRunningSession,
+              locationStatus == .effective, draft.mode == .path, !target.pathTimed,
+              let speed = Double(draft.pathSpeedKmh) else { return }
+        let range = pathSpeedProfile.range
+        let next = min(range.upperBound, max(range.lowerBound, speed + (increase ? 1 : -1)))
+        guard next != speed else { return }
+        setQuickParameter(\.pathSpeedKmh, value: next)
+        updateLocationStatus()
+    }
+
     private func prepareActivitySession() {
         activitySession = UUID().uuidString
         if #available(iOS 17.0, *) {
+            RouteSpeedIntent.apply = { [weak self] session, increase in
+                self?.adjustActivitySpeed(session: session, increase: increase)
+            }
             RoutePlaybackIntent.apply = { [weak self] session, pause in
                 guard let self, self.activitySession == session, self.hasRunningSession,
                       self.locationStatus == .effective, self.draft.mode == .path,
@@ -331,7 +353,8 @@ final class AppModel: ObservableObject {
         GeoPoint(target.resolvedLatitude, target.resolvedLongitude)
     }
 
-    @Published private(set) var sentPoint: GeoPoint?
+    @Published private(set) var sentFrame: Nmea.Frame?
+    var sentPoint: GeoPoint? { sentFrame?.point }
     private var sentDistance: Double? {
         guard let sentPoint, let fix = reporter.fix else { return nil }
         return Geo.distance(sentPoint, fix.point)
@@ -581,12 +604,12 @@ final class AppModel: ObservableObject {
         wasConnected = connected
         if case .failed = accessory.location, case .failed = accessory.link,
            sessions.contains(where: { $0.authenticationFailed }) { authenticationRejected = true }
-        let written = connected ? sessions.first?.sentPosition?.point : nil
-        if written != sentPoint { sentPoint = written }
+        let written = connected ? sessions.first?.sentPosition?.frame : nil
+        if written != sentFrame { sentFrame = written }
         statusStore.update(LocationStatusInput(credentialsValid: identity.hasValidCredentials(),
                          authenticationRejected: authenticationRejected, connected: connected,
                          running: locationState == .running, fix: reporter.fix, connectionBeganAt: connectionBeganAt,
-                         distanceMeters: sentDistance))
+                         distanceMeters: sentDistance, radiusMeters: written?.adoptionRadius(isRoute: draft.mode == .path)))
         manager.target.setPathActive(shouldAdvancePath)
         liveActivity.synchronize(activitySnapshot, desired: accessory.isLocationDesired,
                                  enabled: settings.liveActivities, foreground: sceneActive)

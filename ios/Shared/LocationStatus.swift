@@ -36,9 +36,13 @@ struct LocationStatusSnapshot: Codable, Hashable {
         let speedKmh: Int
         let paused: Bool
         let session: String
+        var canDecrease = false
+        var canIncrease = false
     }
     var route: Route?
     var coordinates: String?
+    var accuracy: Double?
+    var altitude: Double?
     var refreshing: Bool?
     var refreshURL: URL? = nil
 

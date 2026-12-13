@@ -80,29 +80,47 @@ final class SmokeTests: XCTestCase {
         }
     }
 
-    func testAdoptionRequiresWrittenPointWithinFiveMeters() throws {
+    func testAdoptionRequiresWrittenPointWithinReportedRadius() throws {
         let now = Date()
         let fix = try XCTUnwrap(ReportedLocation(coordinate: CLLocationCoordinate2D(latitude: 31, longitude: 121),
             accuracy: 10, timestamp: now, producedByAccessory: true, simulatedBySoftware: false, now: now))
         var input = LocationStatusInput(credentialsValid: true, authenticationRejected: false, connected: true,
-                                        running: true, fix: fix, connectionBeganAt: now, distanceMeters: nil)
+                                        running: true, fix: fix, connectionBeganAt: now, distanceMeters: nil, radiusMeters: 5)
         XCTAssertEqual(input.resolve(at: now).status, .ineffective)
         input.distanceMeters = 5
         XCTAssertEqual(input.resolve(at: now).status, .effective)
         input.distanceMeters = 5.001
         XCTAssertEqual(input.resolve(at: now).status, .ineffective)
+        input.radiusMeters = 10
+        XCTAssertEqual(input.resolve(at: now).status, .effective)
+        input.radiusMeters = nil
+        XCTAssertEqual(input.resolve(at: now).status, .ineffective)
+        input.radiusMeters = 5
         input.distanceMeters = .nan
         XCTAssertEqual(input.resolve(at: now).status, .ineffective)
     }
 
     func testSentPointUsesEncodedMinutes() throws {
-        var sent: GeoPoint?
+        var sent: Nmea.Frame?
         _ = Nmea.encode(latitude: -26.23869000, longitude: 119.47155600, altitudeMeters: nil,
                         bearingDegrees: nil, speedMetersPerSecond: nil, accuracyMeters: 5,
-                        quality: 1, satellites: 8, utc: Date(), encodedPoint: { sent = $0 })
-        let point = try XCTUnwrap(sent)
+                        quality: 1, satellites: 8, utc: Date(), encodedFrame: { sent = $0 })
+        let frame = try XCTUnwrap(sent)
+        XCTAssertEqual(frame.accuracy, 5)
+        XCTAssertEqual(frame.altitude, 0)
+        let point = frame.point
         XCTAssertEqual(point.latitude, -26.23869, accuracy: 1e-9)
         XCTAssertEqual(point.longitude, 119.4715566667, accuracy: 1e-9)
+    }
+
+    func testAdoptionRangeTracksSentAccuracyAndRouteVelocity() {
+        let point = GeoPoint(31, 121)
+        let fast = Nmea.Frame(point: point, accuracy: 3, altitude: 0, speedMps: 25)
+        XCTAssertEqual(fast.adoptionRadius(isRoute: false), 3)
+        XCTAssertEqual(fast.adoptionRadius(isRoute: true), 50)
+        let slow = Nmea.Frame(point: point, accuracy: 20, altitude: 0, speedMps: 1)
+        XCTAssertEqual(slow.adoptionRadius(isRoute: false), 20)
+        XCTAssertEqual(slow.adoptionRadius(isRoute: true), 5)
     }
 
     func testRouteActivityRoundTrip() throws {
@@ -199,7 +217,7 @@ final class SmokeTests: XCTestCase {
         model.setSceneActive(false)
         XCTAssertNil(model.sentPoint)
         let moved = GeoPoint(31.005, 121.005)
-        position.record(moved)
+        position.record(.init(point: moved, accuracy: 7, altitude: 25, speedMps: 20))
         model.setSceneActive(false)
         XCTAssertEqual(model.sentPoint, moved)
         XCTAssertNotEqual(model.sentPoint, model.route.first?.point)

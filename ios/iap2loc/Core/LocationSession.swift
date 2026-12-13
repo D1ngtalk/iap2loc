@@ -12,11 +12,6 @@ enum IdentificationState: String {
 /// shared, mutable object so the map can be clicked while the session stays connected.
 /// A port of Protocol/LocationSession.cs.
 final class LocationSession {
-    /// A displacement beyond this is a new target, not jitter or a path step.
-    private static let jumpThresholdMeters = 100.0
-    /// Reported on the jump frame: about 900 km/h, an airliner rather than a teleport.
-    private static let jumpSpeedMetresPerSecond = 250.0
-
     private struct Subscription {
         var sentences: Set<Int>
         var requestedMs: [Int: Int]
@@ -35,9 +30,6 @@ final class LocationSession {
     private var subscribed = false
     private var subscription: Subscription?
     private var lastSent: [Int: Int64] = [:]
-    private var lastFixLatitude = 0.0
-    private var lastFixLongitude = 0.0
-    private var hasLastFix = false
     private var intervalMs: Int
     private var pushedCount = 0
     private var timerActive = false
@@ -63,15 +55,15 @@ final class LocationSession {
     final class SentPosition: Equatable {
         static func == (lhs: SentPosition, rhs: SentPosition) -> Bool { lhs === rhs }
         private let lock = NSLock()
-        private var value: GeoPoint?
-        var point: GeoPoint? {
+        private var value: Nmea.Frame?
+        var frame: Nmea.Frame? {
             lock.lock()
             defer { lock.unlock() }
             return value
         }
-        func record(_ point: GeoPoint) {
+        func record(_ frame: Nmea.Frame) {
             lock.lock()
-            value = point
+            value = frame
             lock.unlock()
         }
     }
@@ -259,18 +251,17 @@ final class LocationSession {
         guard subscribedNow else { return }
 
         let fix = target.next()
-        let motion = motionFor(fix)
-        var encodedPoint: GeoPoint?
+        var encodedFrame: Nmea.Frame?
         let nmea = Nmea.encode(
             latitude: fix.latitude,
             longitude: fix.longitude,
             altitudeMeters: fix.altitudeMeters,
-            bearingDegrees: motion.bearing,
-            speedMetersPerSecond: motion.speed,
+            bearingDegrees: fix.bearingDegrees,
+            speedMetersPerSecond: fix.speedMetersPerSecond,
             accuracyMeters: fix.accuracyMeters,
             quality: fix.quality,
             satellites: fix.satellites,
-            utc: clock(), encodedPoint: { encodedPoint = $0 }
+            utc: clock(), encodedFrame: { encodedFrame = $0 }
         )
 
         let now = Monotonic.millis()
@@ -290,18 +281,12 @@ final class LocationSession {
 
         guard !parameters.isEmpty else { return }
 
-        link.send(0xFFFB, parameters: parameters) { [sentPosition, encodedPoint] in
-            if let encodedPoint { sentPosition.record(encodedPoint) }
+        link.send(0xFFFB, parameters: parameters) { [sentPosition, encodedFrame] in
+            if let encodedFrame { sentPosition.record(encodedFrame) }
         }
 
         stateGate.lock()
         for id in sent { lastSent[id] = now }
-        // Only RMC carries speed and course, so the jump marker is consumed when RMC goes out.
-        if sent.contains(2) {
-            lastFixLatitude = fix.latitude
-            lastFixLongitude = fix.longitude
-            hasLastFix = true
-        }
         pushedCount += 1
         let count = pushedCount
         stateGate.unlock()
@@ -322,32 +307,6 @@ final class LocationSession {
         stateGate.lock()
         defer { stateGate.unlock() }
         return disposed
-    }
-
-    /// A 1000 km jump with GPRMC speed 0 is a contradiction, and a receiver is likely to throw the
-    /// fix away. On the frame that jumps, report a cruise speed and the bearing towards the new
-    /// point; the next frame falls back to the target's own speed (usually 0).
-    private func motionFor(_ fix: LocationFix) -> (speed: Double?, bearing: Double?) {
-        stateGate.lock()
-        let hasFix = hasLastFix
-        let fromLatitude = lastFixLatitude
-        let fromLongitude = lastFixLongitude
-        stateGate.unlock()
-
-        guard hasFix else { return (fix.speedMetersPerSecond, fix.bearingDegrees) }
-
-        let from = GeoPoint(fromLatitude, fromLongitude)
-        let to = GeoPoint(fix.latitude, fix.longitude)
-        let distance = Geo.distance(from, to)
-        guard distance >= LocationSession.jumpThresholdMeters else {
-            return (fix.speedMetersPerSecond, fix.bearingDegrees)
-        }
-
-        let bearing = Geo.bearing(from, to)
-        Log.info(L10n.text("位置跳变 \(Nmea.fixed(distance / 1000, 1)) km，该帧按 ") +
-                 "\(Nmea.fixed(LocationSession.jumpSpeedMetresPerSecond, 0)) m/s、" +
-                 L10n.text("航向 \(Nmea.fixed(bearing, 0))° 上报"))
-        return (LocationSession.jumpSpeedMetresPerSecond, bearing)
     }
 
     // MARK: - Subscription

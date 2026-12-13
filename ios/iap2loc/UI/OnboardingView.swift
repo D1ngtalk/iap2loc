@@ -152,18 +152,16 @@ struct OnboardingView: View {
     }
 
     private var devicePage: some View {
-        pageScaffold(title: L10n.text("让 iPhone 采信定位"), subtitle: L10n.text("导入有效身份后，选择目标并点击「启动定位」，再确认左上角的定位状态。")) {
-            step(1, L10n.text("允许访问定位"), L10n.text("点击「开始使用」后允许定位访问，以查看系统位置并确认定位结果。"))
-            step(2, L10n.text("选择目标并启动"), L10n.text("配件会自动连接。点击定位状态可查看连接详情；地图上的系统蓝点用于对照定位。"))
-            step(3, L10n.text("如果系统仍显示原位置"), L10n.text("在定位状态页点击“刷新定位缓存”，按提醒关闭定位服务 20 秒后重新开启；若仍未生效，再开启飞行模式重试。"))
+        pageScaffold(title: L10n.text("让 iPhone 采信定位"), subtitle: L10n.text("启动定位后，如果左上角显示「未生效」，可以刷新系统定位缓存。")) {
+            step(1, L10n.text("添加快捷指令"), L10n.text("轻点下方「添加快捷方式」，保留「打开定位服务」原名。点击「开始使用」后允许访问定位。"))
+            step(2, L10n.text("触发刷新"), L10n.text("长按左上角「未生效」，或轻点状态后选择「刷新定位缓存」。也可以在展开的灵动岛或实时活动横幅中点击刷新按钮。"))
+            step(3, L10n.text("跟随画中画提示操作"), L10n.text("进入设置后关闭定位服务，等 20 秒倒计时结束再打开。若提示开启飞行模式，请开启后按提示再试一次。"))
             Button(action: LocationSettingsShortcut.install) {
                 Label(L10n.text("添加快捷方式"), systemImage: "plus.app")
                     .frame(maxWidth: .infinity, minHeight: 32)
             }
             .buttonStyle(.bordered).controlSize(.large).tint(AppTheme.accent)
             .accessibilityIdentifier("onboarding.addLocationShortcut")
-            Text(L10n.text("添加“打开定位服务”快捷指令后，可从定位状态页快速打开系统定位服务设置。请保留快捷指令原名。"))
-                .font(.footnote).foregroundStyle(AppTheme.secondary)
         }
     }
 
@@ -171,8 +169,8 @@ struct OnboardingView: View {
         switch status {
         case .stopped: return L10n.text("身份有效，但尚未启动定位，或配件连接已结束。")
         case .unauthenticated: return L10n.text("尚未导入有效身份，或配件认证未通过；请检查私钥与证书。")
-        case .ineffective: return L10n.text("配件已连接，但尚未收到有效的配件定位，或与实际发送坐标相距超过 5 米。")
-        case .effective: return L10n.text("系统已采纳本次配件定位，且与实际发送坐标的距离不超过 5 米。")
+        case .ineffective: return L10n.text("配件已连接，但系统定位已过期、来源不符或超出允许范围。")
+        case .effective: return L10n.text("系统已采纳配件定位。单点模式按发送精度判断，路径模式按移动速度调整允许距离。")
         }
     }
 

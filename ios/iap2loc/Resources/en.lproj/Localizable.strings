@@ -155,7 +155,6 @@
 "定位坐标诊断" = "Coordinate Diagnostics";
 "定位是否生效取决于系统融合策略，本项目不保证绕过任何检测。" = "Location adoption depends on the system's location fusion policy. This project does not guarantee bypassing any detection.";
 "定位权限已关闭，请在系统设置中允许 iap2loc 使用定位" = "Location permission is off. Allow iap2loc to use location in system Settings";
-"系统已采纳本次配件定位，且与实际发送坐标的距离不超过 5 米。" = "The system reports a valid accessory location within 5 m of the transmitted coordinates.";
 "定位状态" = "Location Status";
 "定位状态：{0}" = "Location status: {0}";
 "定位箭头轻点只回中，双击才将当前位置选为目标；地图按钮可切换地图样式。" = "Tap the location arrow to center the map; double-tap to select your current location. Use the map button to change styles.";
@@ -176,7 +175,6 @@
 "导入完成" = "Import complete";
 "导入并替换" = "Import and Replace";
 "导入或导出桌面版兼容 JSON" = "Import or export desktop-compatible JSON";
-"导入有效身份后，选择目标并点击「启动定位」，再确认左上角的定位状态。" = "After importing a valid identity, select a target and tap Start Location. Then check the top-left location status.";
 "导入私钥与证书" = "Import Private Key and Certificate";
 "导入配置" = "Import Configuration";
 "导入配置？" = "Import configuration?";
@@ -355,7 +353,6 @@
 "清除路径" = "Clear Route";
 "点「启动定位」，虚拟配件会自动注册并连接，不需要手动管理。" = "Tap Start Location to register and connect the virtual accessory automatically.";
 "点击「启动定位」开始，点击「停止定位」结束。左上角状态用于确认是否生效。" = "Tap Start Location to begin and Stop Location to end. Check the top-left status to confirm adoption.";
-"点击「开始使用」后允许定位访问，以查看系统位置并确认定位结果。" = "After tapping Get Started, allow location access to view the system position and verify the result.";
 "点状态胶囊可以看到配件连接阶段：链路协商、识别、认证、等待订阅、推流。" = "Tap the status capsule to see link negotiation, identification, authentication, subscription, and streaming stages.";
 "点选地图、搜索地点，也可以收藏常用位置。" = "Tap the map, search places, and save favorite locations.";
 "版本 {0}" = "Version {0}";
@@ -509,8 +506,6 @@
 "速度抖动" = "Speed Jitter";
 "速度抖动幅度" = "Speed Jitter Amount";
 "配件" = "Accessory";
-"配件会自动连接。点击定位状态可查看连接详情；地图上的系统蓝点用于对照定位。" = "The accessory connects automatically. Tap the status for connection details; compare the system blue dot on the map.";
-"配件已连接，但尚未收到有效的配件定位，或与实际发送坐标相距超过 5 米。" = "The accessory is connected, but a valid accessory fix is missing or more than 5 m from the transmitted coordinates.";
 "配件已连接，等待系统订阅定位数据" = "Accessory connected; waiting for system location subscription";
 "配件身份" = "Accessory Identity";
 "配件身份 {0}，蓝牙地址 {1}" = "Accessory identity {0}, Bluetooth address {1}";
@@ -604,8 +599,18 @@
 "取消刷新" = "Cancel Refresh";
 "无法检测飞行模式" = "Airplane Mode Detection Unavailable";
 "请手动开启飞行模式后，返回应用再次点击“刷新定位缓存”。" = "Enable Airplane Mode manually, then return to the app and tap Refresh Location Cache again.";
-"在定位状态页点击“刷新定位缓存”，按提醒关闭定位服务 20 秒后重新开启；若仍未生效，再开启飞行模式重试。" = "Tap Refresh Location Cache in Location Status. Follow the prompts to turn Location Services off for 20 seconds, then back on. If it still does not take effect, retry with Airplane Mode enabled.";
 "未生效 · 长按刷新" = "Inactive · Hold to refresh";
 "正在刷新定位" = "Refreshing location";
 "刷新定位" = "Refresh Location";
-"需要刷新定位" = "Location refresh needed";
+"启动定位后，如果左上角显示「未生效」，可以刷新系统定位缓存。" = "If the top-left status stays inactive after you start location, refresh the location cache.";
+"添加快捷指令" = "Add the shortcut";
+"轻点下方「添加快捷方式」，保留「打开定位服务」原名。点击「开始使用」后允许访问定位。" = "Tap Add Shortcut below and keep the original name. Allow location access when you tap Get Started.";
+"触发刷新" = "Start a refresh";
+"长按左上角「未生效」，或轻点状态后选择「刷新定位缓存」。也可以在展开的灵动岛或实时活动横幅中点击刷新按钮。" = "Press and hold the inactive status, or tap it and choose Refresh Location Cache. You can also use the refresh button in the expanded Dynamic Island or Live Activity banner.";
+"跟随画中画提示操作" = "Follow the picture-in-picture guide";
+"进入设置后关闭定位服务，等 20 秒倒计时结束再打开。若提示开启飞行模式，请开启后按提示再试一次。" = "In Settings, turn off Location Services. Wait for the 20-second countdown to finish, then turn it back on. If prompted, enable Airplane Mode and repeat.";
+"配件已连接，但系统定位已过期、来源不符或超出允许范围。" = "The accessory is connected, but the system fix is stale, from another source, or out of range.";
+"系统已采纳配件定位。单点模式按发送精度判断，路径模式按移动速度调整允许距离。" = "The system has adopted the accessory location. Point mode uses transmitted accuracy. Route mode adjusts the allowed distance based on speed.";
+"系统未采纳定位" = "Location not applied";
+"加速" = "Increase speed";
+"减速" = "Decrease speed";

@@ -13,7 +13,7 @@ final class LocationStatusTests: XCTestCase {
     }
     private func input(fix: ReportedLocation? = nil) -> LocationStatusInput {
         LocationStatusInput(credentialsValid: true, authenticationRejected: false,
-                            connected: true, running: true, fix: fix, connectionBeganAt: now.addingTimeInterval(-10), distanceMeters: 0)
+                            connected: true, running: true, fix: fix, connectionBeganAt: now.addingTimeInterval(-10), distanceMeters: 0, radiusMeters: 5)
     }
     func testFourStatesUseCredentialsConnectionAndSystemFeedback() {
         var value = input(fix: fix())

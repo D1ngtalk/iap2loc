@@ -9,6 +9,7 @@ struct LocationStatusInput {
     var fix: ReportedLocation?
     var connectionBeganAt: Date?
     var distanceMeters: Double?
+    var radiusMeters: Double?
 
     func resolve(at now: Date) -> LocationStatusSnapshot {
         let status: LocationStatus
@@ -16,7 +17,8 @@ struct LocationStatusInput {
         else if !connected { status = .stopped }
         else if running, let fix, fix.producedByAccessory == true, fix.isFresh(at: now),
                 let connectionBeganAt, fix.timestamp >= connectionBeganAt,
-                let distanceMeters, (0.0...5.0).contains(distanceMeters) { status = .effective }
+                let distanceMeters, let radiusMeters, radiusMeters.isFinite,
+                distanceMeters >= 0, distanceMeters <= radiusMeters { status = .effective }
         else { status = .ineffective }
         return LocationStatusSnapshot(status: status, observedAt: fix?.timestamp ?? now,
                                       validUntil: status == .effective ? fix?.expiresAt : nil)
