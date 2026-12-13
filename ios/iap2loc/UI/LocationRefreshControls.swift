@@ -44,8 +44,6 @@ struct LocationRefreshControls: View {
             }
             .disabled(starting || !model.hasRunningSession)
             .accessibilityIdentifier("connection.refresh")
-            .onAppear { controller.prepareVideo() }
-            .onDisappear { controller.releasePreparedVideo() }
             if !model.hasRunningSession {
                 Text(L10n.text("请先启动定位，再刷新系统定位。"))
                     .font(.footnote).foregroundStyle(AppTheme.secondary)

@@ -20,6 +20,8 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
     private var startup: CheckedContinuation<Bool, Never>?
     private var timeout: Task<Void, Never>?
     private var requested = false
+    private(set) var timedOut = false
+    private var willStart = false
     private var latest = LocationRefreshState()
     var active: Bool { controller?.isPictureInPictureActive == true }
 
@@ -33,9 +35,7 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
         return min(20, max(0, Int(ceil(deadline.timeIntervalSince(now)))))
     }
 
-    // Allocate the player before the tap, without activating audio or covering the sheet.
-    func prepare() {
-        guard controller == nil, AVPictureInPictureController.isPictureInPictureSupported() else { return }
+    private func attachPlayer() -> AVPictureInPictureController {
         var clock: CMTimebase?
         if CMTimebaseCreateWithSourceClock(allocator: kCFAllocatorDefault, sourceClock: CMClockGetHostTimeClock(),
                                            timebaseOut: &clock) == noErr, let clock {
@@ -53,11 +53,12 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
         layer.videoGravity = .resizeAspect
         layer.cornerRadius = 20
         layer.masksToBounds = true
+        return pip
     }
 
     func start(_ state: LocationRefreshState) async -> Bool {
-        prepare()
-        guard let pip = controller, let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+        guard AVPictureInPictureController.isPictureInPictureSupported(),
+              let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                 .first(where: { $0.activationState == .foregroundActive })?.keyWindow else {
             Log.warn("PiP unavailable: no supported player or active window")
             return false
@@ -78,7 +79,10 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
         surface.frame = CGRect(x: safe.midX - size.width / 2, y: safe.minY + 6,
                              width: size.width, height: size.height)
         window.addSubview(surface)
+        window.layoutIfNeeded()
+        let pip = attachPlayer()
         render(state)
+        CATransaction.flush()
         pip.invalidatePlaybackState()
         return await withCheckedContinuation { continuation in
             startup = continuation
@@ -87,13 +91,17 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
             }
             timeout = Task { [weak self] in
                 // Prime the decoder with advancing timestamps until AVKit takes over.
-                for _ in 0..<30 {
+                for tick in 1...30 {
                     do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
                     guard let self, self.startup != nil else { return }
                     self.render(self.latest)
+                    self.requestIfReady()
+                    if tick >= 15 && !self.willStart && !self.active { break }
                 }
                 guard let self else { return }
-                Log.warn("PiP timeout requested=\(self.requested) status=\(self.layer.status.rawValue) error=\(String(describing: self.layer.error))")
+                if self.active { self.completeStartup(true); return }
+                self.timedOut = true
+                Log.warn("PiP timeout requested=\(self.requested) willStart=\(self.willStart) status=\(self.layer.status.rawValue) error=\(String(describing: self.layer.error))")
                 self.completeStartup(false)
             }
             requestIfReady()
@@ -102,6 +110,8 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
 
     private func requestIfReady() {
         guard startup != nil, !requested, let controller, controller.isPictureInPicturePossible else { return }
+        guard surface.window != nil, layer.status == .rendering else { return }
+        if #available(iOS 17.4, *), !layer.isReadyForDisplay { return }
         requested = true
         Log.info("PiP start requested")
         controller.startPictureInPicture()
@@ -149,6 +159,11 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
             try? audio.setActive(false, options: .notifyOthersOnDeactivation)
             try? audio.setCategory(category, mode: mode, options: options)
         }
+    }
+
+    nonisolated func pictureInPictureControllerWillStartPictureInPicture(_ pip: AVPictureInPictureController) {
+        Log.info("PiP willStart")
+        Task { @MainActor [weak self] in self?.willStart = true }
     }
 
     nonisolated func pictureInPictureControllerDidStartPictureInPicture(_ pip: AVPictureInPictureController) {

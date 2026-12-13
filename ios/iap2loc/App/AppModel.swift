@@ -148,7 +148,6 @@ final class AppModel: ObservableObject {
     lazy var locationRefresh = LocationRefreshController(model: self)
     private var refreshPrompt = RefreshPrompt()
     private var promptCheck: Task<Void, Never>?
-    @Published private(set) var refreshBanner: URL?
 
     var currentRefreshURL: URL? { locationStatus == .ineffective ? refreshPrompt.url : nil }
 
@@ -162,7 +161,6 @@ final class AppModel: ObservableObject {
     func endRefreshPreview() {
         promptCheck?.cancel()
         promptCheck = nil
-        if refreshBanner != nil { refreshBanner = nil }
         refreshPreview?.end()
         refreshPreview = nil
     }
@@ -557,7 +555,6 @@ final class AppModel: ObservableObject {
                 preview.refreshURL = refreshPrompt.url
                 refreshPreview = TransientRefreshPrompt(snapshot: preview)
             }
-            if refreshPreview == nil { refreshBanner = refreshPrompt.url }
         } else if refreshPrompt.waiting && promptCheck == nil {
             // The normal 400 ms sample interval would quantize 500 ms to 800 ms.
             promptCheck = Task { @MainActor [weak self] in

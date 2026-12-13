@@ -38,7 +38,7 @@ private final class LiveActivityDriver {
         Task {
             let stopped = LocationStatusSnapshot(status: .stopped, observedAt: Date(), validUntil: nil)
             for activity in previous {
-                await activity.end(ActivityContent(state: stopped, staleDate: nil), dismissalPolicy: .immediate)
+                await activity.end(stopped.activityContent, dismissalPolicy: .immediate)
             }
         }
     }
@@ -48,7 +48,7 @@ private final class LiveActivityDriver {
         if activity == nil {
             do {
                 let created = try Activity.request(attributes: LocationActivityAttributes(),
-                    content: ActivityContent(state: snapshot, staleDate: snapshot.validUntil), pushType: nil)
+                    content: snapshot.activityContent, pushType: nil)
                 activity = created
                 last = snapshot
                 stateTask?.cancel()
@@ -79,7 +79,7 @@ private final class LiveActivityDriver {
             while let (snapshot, end) = self.pending {
                 self.pending = nil
                 guard let activity = self.activity else { continue }
-                let content = ActivityContent(state: snapshot, staleDate: snapshot.validUntil)
+                let content = snapshot.activityContent
                 if end {
                     self.activity = nil
                     self.last = nil

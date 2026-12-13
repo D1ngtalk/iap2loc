@@ -29,18 +29,6 @@ final class LocationRefreshController: ObservableObject {
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     private var foreground = true
     private var video: RefreshVideo?
-    private var prepared: RefreshVideo?
-    func prepareVideo() {
-        guard prepared == nil, video?.active != true else { return }
-        let player = RefreshVideo()
-        player.prepare()
-        prepared = player
-    }
-
-    func releasePreparedVideo() {
-        prepared?.stop()
-        prepared = nil
-    }
     private var finishedAt: Date?
 
     var suppressPrompt: Bool {
@@ -93,16 +81,24 @@ final class LocationRefreshController: ObservableObject {
         startPolling()
         if video?.active != true {
             video?.stop()
-            let player = prepared ?? RefreshVideo()
-            prepared = nil
-            video = player
-            Log.info("PiP preparing")
-            let ready = await player.start(state)
-            guard video === player, state.phase.isActive, model?.hasRunningSession == true,
-                  !Task.isCancelled else { player.stop(); return }
-            if !ready || !player.active {
+            let result = await Self.launchVideo { attempt in
+                guard self.canLaunch else { return .cancelled }
+                let player = RefreshVideo()
+                self.video = player
+                Log.info("PiP preparing attempt=\(attempt)")
+                let ready = await player.start(self.state)
+                guard self.video === player, self.canLaunch else {
+                    player.stop()
+                    Log.info("PiP launch cancelled")
+                    return .cancelled
+                }
+                if ready && player.active { return .started }
                 player.stop()
-                video = nil
+                self.video = nil
+                return player.timedOut ? .timeout : .failed
+            }
+            guard result != .cancelled, canLaunch else { return }
+            if result != .started || video?.active != true {
                 videoFailed = true
                 let message = L10n.text("画中画启动失败，请重试或手动打开定位服务设置。")
                 diagnostic = message
@@ -112,6 +108,21 @@ final class LocationRefreshController: ObservableObject {
             diagnostic = nil
         }
         runShortcut()
+    }
+
+    private var canLaunch: Bool {
+        foreground && state.phase.isActive && model?.hasRunningSession == true && !Task.isCancelled
+    }
+
+    enum LaunchResult { case started, timeout, failed, cancelled }
+
+    static func launchVideo(_ attempt: (Int) async -> LaunchResult) async -> LaunchResult {
+        let first = await attempt(1)
+        guard first == .timeout else { return first }
+        // Allow the previous AVKit session to detach before replacing its source.
+        await Task.yield()
+        guard !Task.isCancelled else { return .cancelled }
+        return await attempt(2)
     }
 
     func runShortcut() {
@@ -247,11 +258,11 @@ final class TransientRefreshPrompt: RefreshPreview {
         do {
             let created = try Activity<LocationActivityAttributes>.request(
                 attributes: LocationActivityAttributes(),
-                content: ActivityContent(state: snapshot, staleDate: nil),
+                content: snapshot.activityContent,
                 pushType: nil, style: .transient)
             activity = created
             let start = Date()
-            Log.info("Refresh: transient activity requested")
+            Log.info("Refresh: transient requested score=\(snapshot.activityContent.relevanceScore) state=\(created.activityState)")
             Task {
                 for await state in created.activityStateUpdates {
                     if state == .ended || state == .dismissed {
@@ -269,7 +280,7 @@ final class TransientRefreshPrompt: RefreshPreview {
     func end() {
         guard !hasEnded else { return }
         Task { [activity, snapshot] in
-            await activity.end(ActivityContent(state: snapshot, staleDate: nil), dismissalPolicy: .immediate)
+            await activity.end(snapshot.activityContent, dismissalPolicy: .immediate)
         }
     }
 }

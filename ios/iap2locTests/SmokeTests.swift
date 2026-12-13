@@ -1,3 +1,4 @@
+import ActivityKit
 import CoreMedia
 import XCTest
 import Combine
@@ -7,6 +8,27 @@ import SwiftUI
 /// Proves the test bundle is hosted by the app and can reach its symbols.
 final class SmokeTests: XCTestCase {
     @MainActor
+    func testRefreshRetriesOnlyAStalledPlayerOnce() async {
+        typealias Result = LocationRefreshController.LaunchResult
+        for first in [Result.started, .failed, .cancelled, .timeout] {
+            var attempts = [Int]()
+            let result = await LocationRefreshController.launchVideo { number in
+                attempts.append(number)
+                return number == 1 ? first : .started
+            }
+            XCTAssertEqual(attempts, first == .timeout ? [1, 2] : [1])
+            XCTAssertEqual(result, first == .timeout ? .started : first)
+        }
+        var count = 0
+        let failure = await LocationRefreshController.launchVideo { _ in
+            count += 1
+            return .timeout
+        }
+        XCTAssertEqual(failure, .timeout)
+        XCTAssertEqual(count, 2)
+    }
+
+    @MainActor
     func testRefreshVideoAndStatusSeparation() throws {
         let snapshot = LocationStatusSnapshot(status: .ineffective, observedAt: Date(), validUntil: nil)
         XCTAssertEqual(snapshot.activityURL?.host, "console")
@@ -14,6 +36,11 @@ final class SmokeTests: XCTestCase {
         preview.refreshURL = URL(string: "iap2loc://refresh/test")
         XCTAssertEqual(preview.activityURL?.host, "refresh")
         XCTAssertNil(snapshot.refreshURL)
+        if #available(iOS 16.2, *) {
+            XCTAssertGreaterThan(preview.activityContent.relevanceScore, snapshot.activityContent.relevanceScore)
+            preview.status = .effective
+            XCTAssertEqual(preview.activityContent.relevanceScore, snapshot.activityContent.relevanceScore)
+        }
         var state = LocationRefreshState()
         let now = Date()
         state.start()
