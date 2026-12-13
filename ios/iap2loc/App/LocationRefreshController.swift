@@ -3,7 +3,6 @@ import Combine
 import CoreLocation
 import UIKit
 import UserNotifications
-import ActivityKit
 
 enum LocationSettingsShortcut {
     static let installURL = URL(string: "https://www.icloud.com/shortcuts/53090711dfc74f57a1d9d41d1c81cf18")!
@@ -57,7 +56,7 @@ final class LocationRefreshController: ObservableObject {
         }
         if let promptURL, model?.currentRefreshURL != promptURL { return }
         diagnostic = nil
-        model?.endRefreshPreview()
+        model?.clearRefreshPrompt()
         video?.stop()
         video = nil
         var next = LocationRefreshState(); next.start()
@@ -234,53 +233,4 @@ final class LocationRefreshController: ObservableObject {
     }
 
     deinit { timer?.cancel() }
-}
-
-@MainActor
-protocol RefreshPreview {
-    var hasEnded: Bool { get }
-    func end()
-}
-
-/// Separate from the session activity so leaving the app cannot end normal status updates.
-@available(iOS 18.0, *)
-@MainActor
-final class TransientRefreshPrompt: RefreshPreview {
-    private let activity: Activity<LocationActivityAttributes>
-    private let snapshot: LocationStatusSnapshot
-
-    var hasEnded: Bool {
-        activity.activityState == .ended || activity.activityState == .dismissed
-    }
-
-    init?(snapshot: LocationStatusSnapshot) {
-        self.snapshot = snapshot
-        do {
-            let created = try Activity<LocationActivityAttributes>.request(
-                attributes: LocationActivityAttributes(),
-                content: snapshot.activityContent,
-                pushType: nil, style: .transient)
-            activity = created
-            let start = Date()
-            Log.info("Refresh: transient requested score=\(snapshot.activityContent.relevanceScore) state=\(created.activityState)")
-            Task {
-                for await state in created.activityStateUpdates {
-                    if state == .ended || state == .dismissed {
-                        Log.info("Refresh: transient \(state) after \(Int(Date().timeIntervalSince(start) * 1000)) ms")
-                        break
-                    }
-                }
-            }
-        } catch {
-            Log.warn("Refresh: transient request failed: \(error.localizedDescription)")
-            return nil
-        }
-    }
-
-    func end() {
-        guard !hasEnded else { return }
-        Task { [activity, snapshot] in
-            await activity.end(snapshot.activityContent, dismissalPolicy: .immediate)
-        }
-    }
 }

@@ -7,6 +7,32 @@ private final class VideoSurface: UIView {
     var display: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }
 }
 
+/// AVKit can report "possible" during the first frame, before it accepts a start.
+/// Keep the existing source alive for one retry if there is no delegate response.
+struct PiPStartupGate {
+    private var firstFrame: TimeInterval?
+    private var firstRequest: TimeInterval?
+    private(set) var frames = 0
+    private(set) var requests = 0
+
+    mutating func enqueued(at now: TimeInterval) {
+        if firstFrame == nil { firstFrame = now }
+        frames += 1
+    }
+
+    mutating func shouldRequest(at now: TimeInterval, starting: Bool) -> Bool {
+        guard !starting, requests < 2, let firstFrame, frames >= 3,
+              now - firstFrame >= 0.15 else { return false }
+        if let firstRequest {
+            guard now - firstRequest >= 0.45 else { return false }
+        } else {
+            firstRequest = now
+        }
+        requests += 1
+        return true
+    }
+}
+
 /// A silent live video source. AVKit owns the floating window's size and corner.
 @MainActor
 final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
@@ -19,7 +45,7 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
     private var possible: NSKeyValueObservation?
     private var startup: CheckedContinuation<Bool, Never>?
     private var timeout: Task<Void, Never>?
-    private var requested = false
+    private var gate = PiPStartupGate()
     private(set) var timedOut = false
     private var willStart = false
     private var latest = LocationRefreshState()
@@ -78,7 +104,8 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
         size = Self.canvas(width: safe.width)
         surface.frame = CGRect(x: safe.midX - size.width / 2, y: safe.minY + 6,
                              width: size.width, height: size.height)
-        window.addSubview(surface)
+        // Keep a real, attached, non-hidden source below the app's content.
+        window.insertSubview(surface, at: 0)
         window.layoutIfNeeded()
         let pip = attachPlayer()
         render(state)
@@ -91,17 +118,17 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
             }
             timeout = Task { [weak self] in
                 // Prime the decoder with advancing timestamps until AVKit takes over.
-                for tick in 1...30 {
-                    do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
+                for tick in 1...60 {
+                    do { try await Task.sleep(nanoseconds: 50_000_000) } catch { return }
                     guard let self, self.startup != nil else { return }
                     self.render(self.latest)
                     self.requestIfReady()
-                    if tick >= 15 && !self.willStart && !self.active { break }
+                    if tick >= 30 && !self.willStart && !self.active { break }
                 }
                 guard let self else { return }
                 if self.active { self.completeStartup(true); return }
                 self.timedOut = true
-                Log.warn("PiP timeout requested=\(self.requested) willStart=\(self.willStart) status=\(self.layer.status.rawValue) error=\(String(describing: self.layer.error))")
+                Log.warn("PiP timeout requests=\(self.gate.requests) frames=\(self.gate.frames) possible=\(self.controller?.isPictureInPicturePossible == true) willStart=\(self.willStart) status=\(self.layer.status.rawValue) error=\(String(describing: self.layer.error))")
                 self.completeStartup(false)
             }
             requestIfReady()
@@ -109,11 +136,12 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
     }
 
     private func requestIfReady() {
-        guard startup != nil, !requested, let controller, controller.isPictureInPicturePossible else { return }
-        guard surface.window != nil, layer.status == .rendering else { return }
+        guard startup != nil, let controller, controller.isPictureInPicturePossible,
+              surface.window?.windowScene?.activationState == .foregroundActive,
+              layer.status == .rendering else { return }
         if #available(iOS 17.4, *), !layer.isReadyForDisplay { return }
-        requested = true
-        Log.info("PiP start requested")
+        guard gate.shouldRequest(at: CACurrentMediaTime(), starting: willStart || active) else { return }
+        Log.info("PiP start requested #\(gate.requests) frames=\(gate.frames)")
         controller.startPictureInPicture()
     }
 
@@ -132,8 +160,9 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
         guard controller != nil, surface.window != nil else { return }
         if layer.status == .failed { layer.flush() }
         guard layer.isReadyForMoreMediaData,
-              let sample = Self.frame(state, size: size, now: now) else { return }
+              let sample = Self.frame(state, size: size, now: now, fps: active ? 2 : 20) else { return }
         layer.enqueue(sample)
+        if !active { gate.enqueued(at: CACurrentMediaTime()) }
     }
 
     func finish(_ state: LocationRefreshState) {
@@ -150,7 +179,7 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
         controller?.stopPictureInPicture()
         controller = nil
         completeStartup(false)
-        requested = false
+        gate = PiPStartupGate()
         surface.removeFromSuperview()
         layer.flushAndRemoveImage()
         if let (category, mode, options) = previousAudio {
@@ -205,7 +234,7 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
 }
 
 extension RefreshVideo {
-    static func frame(_ state: LocationRefreshState, size: CGSize, now: Date) -> CMSampleBuffer? {
+    static func frame(_ state: LocationRefreshState, size: CGSize, now: Date, fps: CMTimeScale = 2) -> CMSampleBuffer? {
         let width = Int(size.width * 2), height = Int(size.height * 2)
         var buffer: CVPixelBuffer?
         let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:] as NSDictionary] as CFDictionary
@@ -227,7 +256,7 @@ extension RefreshVideo {
         guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: buffer,
                                                            formatDescriptionOut: &format) == noErr,
               let format else { return nil }
-        var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 2), presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
+        var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: fps), presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
                                         decodeTimeStamp: .invalid)
         var sample: CMSampleBuffer?
         guard CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: buffer, formatDescription: format,

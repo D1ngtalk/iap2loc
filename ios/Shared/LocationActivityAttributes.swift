@@ -1,4 +1,5 @@
 import ActivityKit
+import Foundation
 
 @available(iOS 16.2, *)
 struct LocationActivityAttributes: ActivityAttributes {
@@ -9,8 +10,14 @@ struct LocationActivityAttributes: ActivityAttributes {
 @available(iOS 16.2, *)
 extension LocationStatusSnapshot {
     var activityContent: ActivityContent<LocationStatusSnapshot> {
-        // Equal scores favor the older session activity over a new transient prompt.
-        let isPrompt = status == .ineffective && refreshURL != nil
-        return ActivityContent(state: self, staleDate: validUntil, relevanceScore: isPrompt ? 100 : 0)
+        ActivityContent(state: self, staleDate: validUntil)
+    }
+
+    func refreshAlert(previousURL: URL?) -> AlertConfiguration? {
+        guard status == .ineffective, let refreshURL, refreshURL != previousURL else { return nil }
+        let message = L10n.text("轻点刷新定位", languageCode: languageCode)
+        return AlertConfiguration(
+            title: LocalizedStringResource(stringLiteral: status.localizedTitle(languageCode: languageCode)),
+            body: LocalizedStringResource(stringLiteral: message), sound: .default)
     }
 }

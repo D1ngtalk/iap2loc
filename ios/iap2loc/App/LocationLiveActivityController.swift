@@ -29,6 +29,7 @@ private final class LiveActivityDriver {
     private var activity: Activity<LocationActivityAttributes>?
     private var pending: (LocationStatusSnapshot, Bool)?
     private var last: LocationStatusSnapshot?
+    private var alertedURL: URL?
     private var task: Task<Void, Never>?
     private var stateTask: Task<Void, Never>?
 
@@ -50,6 +51,7 @@ private final class LiveActivityDriver {
                 let created = try Activity.request(attributes: LocationActivityAttributes(),
                     content: snapshot.activityContent, pushType: nil)
                 activity = created
+                alertedURL = nil
                 last = snapshot
                 stateTask?.cancel()
                 stateTask = Task { [weak self] in
@@ -85,7 +87,13 @@ private final class LiveActivityDriver {
                     self.last = nil
                     await activity.end(content, dismissalPolicy: .after(Date().addingTimeInterval(10)))
                 } else {
-                    await activity.update(content)
+                    // Resolve after coalescing so a superseded prompt never alerts.
+                    let alert = snapshot.refreshAlert(previousURL: self.alertedURL)
+                    if alert != nil {
+                        self.alertedURL = snapshot.refreshURL
+                        Log.info("Refresh: requesting alert on existing location activity")
+                    }
+                    await activity.update(content, alertConfiguration: alert)
                 }
             }
             self.task = nil

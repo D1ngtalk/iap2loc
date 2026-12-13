@@ -7,6 +7,21 @@ import SwiftUI
 
 /// Proves the test bundle is hosted by the app and can reach its symbols.
 final class SmokeTests: XCTestCase {
+    func testPiPWaitsForFramesAndRetriesOnlyBeforeWillStart() {
+        var gate = PiPStartupGate()
+        gate.enqueued(at: 0)
+        XCTAssertFalse(gate.shouldRequest(at: 0.04, starting: false))
+        gate.enqueued(at: 0.05)
+        gate.enqueued(at: 0.1)
+        XCTAssertFalse(gate.shouldRequest(at: 0.1, starting: false))
+        XCTAssertTrue(gate.shouldRequest(at: 0.16, starting: false))
+        XCTAssertFalse(gate.shouldRequest(at: 0.3, starting: false))
+        var accepted = gate
+        XCTAssertFalse(accepted.shouldRequest(at: 0.7, starting: true))
+        XCTAssertTrue(gate.shouldRequest(at: 0.7, starting: false))
+        XCTAssertFalse(gate.shouldRequest(at: 1.3, starting: false))
+    }
+
     @MainActor
     func testRefreshRetriesOnlyAStalledPlayerOnce() async {
         typealias Result = LocationRefreshController.LaunchResult
@@ -37,9 +52,11 @@ final class SmokeTests: XCTestCase {
         XCTAssertEqual(preview.activityURL?.host, "refresh")
         XCTAssertNil(snapshot.refreshURL)
         if #available(iOS 16.2, *) {
-            XCTAssertGreaterThan(preview.activityContent.relevanceScore, snapshot.activityContent.relevanceScore)
+            XCTAssertNil(snapshot.refreshAlert(previousURL: nil))
+            XCTAssertNotNil(preview.refreshAlert(previousURL: nil))
+            XCTAssertNil(preview.refreshAlert(previousURL: preview.refreshURL))
             preview.status = .effective
-            XCTAssertEqual(preview.activityContent.relevanceScore, snapshot.activityContent.relevanceScore)
+            XCTAssertNil(preview.refreshAlert(previousURL: nil))
         }
         var state = LocationRefreshState()
         let now = Date()
