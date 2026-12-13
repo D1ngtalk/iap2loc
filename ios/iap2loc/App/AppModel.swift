@@ -432,33 +432,50 @@ final class AppModel: ObservableObject {
             changed = verified.observe(system: system, map: mapLocationObservation?.fix,
                                        stationaryTargetSince: stationarySince)
         }
-        guard changed else { return }
+        if changed { applyVerifiedMapDatum(verified) }
+    }
+
+    func applyVerifiedMapDatum(_ verified: MapDatum) {
+        guard verified.confirmedProjection != nil, verified != mapDatum else { return }
         let previous = mapDatum
         mapDatum = verified
         places = []
         Log.info(L10n.text("地图坐标验证：\(verified.projection.rawValue)"))
+        // Only unverified taps need correction. A later map-plane change must never
+        // reinterpret old native coordinates or issue a new WGS-84 accessory target.
+        guard previous.confirmedProjection == nil else { return }
+        defer {
+            mapTargetSelection = nil
+            mapRouteSelections.removeAll()
+            for index in routeUndoHistory.indices { routeUndoHistory[index].selections.removeAll() }
+        }
         guard previous.projection != verified.projection else { return }
+
+        // Undo restores stored WGS-84 vertices. Correct pre-verification history once too.
+        for index in routeUndoHistory.indices {
+            let selections = routeUndoHistory[index].selections
+            for (vertex, selection) in selections {
+                guard routeUndoHistory[index].vertices.indices.contains(vertex),
+                      routeUndoHistory[index].vertices[vertex].point == selection.applied else { continue }
+                routeUndoHistory[index].vertices[vertex].point = selection.resolved(in: verified)
+            }
+        }
 
         // Preserve the physical place of native selections made before validation. Explicit
         // WGS-84/device inputs have no native reference and are never rewritten here.
         var rebased = false
-        if var selection = mapTargetSelection, pointTargetSelected,
+        if let selection = mapTargetSelection, pointTargetSelected,
            Double(draft.latitude) == selection.applied.latitude,
            Double(draft.longitude) == selection.applied.longitude {
             let point = selection.resolved(in: verified)
             draft.latitude = String(format: "%.8f", point.latitude)
             draft.longitude = String(format: "%.8f", point.longitude)
-            selection.applied = GeoPoint(Double(draft.latitude) ?? point.latitude,
-                                         Double(draft.longitude) ?? point.longitude)
-            mapTargetSelection = selection
             rebased = true
         }
-        for (index, var selection) in mapRouteSelections {
+        for (index, selection) in mapRouteSelections {
             guard route.indices.contains(index), route[index].point == selection.applied else { continue }
             let point = selection.resolved(in: verified)
             route[index].point = point
-            selection.applied = point
-            mapRouteSelections[index] = selection
             routeDirty = true
             rebased = true
         }
@@ -820,6 +837,7 @@ final class AppModel: ObservableObject {
         guard allowRouteEditing() else { return }
         let point = mapDatum.wgs(fromMap: latitude, longitude)
         setPoint(latitude: point.latitude, longitude: point.longitude)
+        guard mapDatum.confirmedProjection == nil else { return }
         mapTargetSelection = NativeMapSelection(native: GeoPoint(latitude, longitude),
                                                 applied: GeoPoint(target.latitude, target.longitude))
     }
@@ -828,6 +846,7 @@ final class AppModel: ObservableObject {
         guard allowRouteEditing() else { return }
         let point = mapDatum.wgs(fromMap: latitude, longitude)
         addRoutePoint(latitude: point.latitude, longitude: point.longitude)
+        guard mapDatum.confirmedProjection == nil, !route.isEmpty else { return }
         mapRouteSelections[route.count - 1] = NativeMapSelection(
             native: GeoPoint(latitude, longitude), applied: point)
     }
@@ -1104,12 +1123,6 @@ final class AppModel: ObservableObject {
         endRouteSeek()
         route = previous.vertices
         mapRouteSelections = previous.selections
-        for (index, var selection) in mapRouteSelections where route.indices.contains(index) {
-            let point = selection.resolved(in: mapDatum)
-            route[index].point = point
-            selection.applied = point
-            mapRouteSelections[index] = selection
-        }
         targetName = route.isEmpty ? nil : previous.name
         draft.pathSpeedKmh = previous.speed
         draft.pathLoop = previous.loop
@@ -1368,8 +1381,8 @@ final class AppModel: ObservableObject {
         guard allowRouteEditing() else { return }
         let point = place.mapPoint.map { mapDatum.wgs(fromMap: $0) } ?? GeoPoint(place.latitude, place.longitude)
         setPoint(latitude: point.latitude, longitude: point.longitude, name: place.name)
-        mapTargetSelection = place.mapPoint.map { NativeMapSelection(
-            native: $0, applied: GeoPoint(target.latitude, target.longitude)) }
+        mapTargetSelection = mapDatum.confirmedProjection == nil ? place.mapPoint.map { NativeMapSelection(
+            native: $0, applied: GeoPoint(target.latitude, target.longitude)) } : nil
         placeQuery = place.name
         places = []
         recenterOnTarget()

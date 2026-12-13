@@ -289,6 +289,47 @@ final class SmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testDatumSwitchPreservesSentTargetAndUndoHistory() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(documentsDirectory: directory, startServices: false)
+        let point = GeoPoint(26.23869, 119.471556)
+        let native = Gcj02.fromWgs(point)
+        let now = Date()
+        func fix(_ point: GeoPoint) throws -> ReportedLocation {
+            try XCTUnwrap(ReportedLocation(coordinate: CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude),
+                accuracy: 5, timestamp: now, producedByAccessory: true, now: now))
+        }
+        var gcj = MapDatum()
+        let raw = try fix(point)
+        let shifted = try fix(native)
+        XCTAssertTrue(gcj.observe(system: raw, map: shifted, now: now))
+        var wgs = MapDatum()
+        XCTAssertTrue(wgs.observe(system: raw, map: raw, now: now))
+
+        model.setPoint(fromMap: native.latitude, longitude: native.longitude)
+        model.applyVerifiedMapDatum(gcj)
+        XCTAssertLessThan(Geo.distance(model.targetPoint, point), 0.2)
+        model.setPoint(fromMap: native.latitude, longitude: native.longitude)
+        let target = model.targetPoint
+        model.applyVerifiedMapDatum(wgs)
+        XCTAssertEqual(model.mapDatum.projection, .wgs84)
+        XCTAssertEqual(model.targetPoint, target)
+        model.applyVerifiedMapDatum(gcj)
+        XCTAssertEqual(model.targetPoint, target)
+
+        model.setMode(.path)
+        model.addRoutePoint(fromMap: native.latitude, longitude: native.longitude)
+        model.addRoutePoint(fromMap: native.latitude + 0.01, longitude: native.longitude)
+        let route = model.route
+        model.applyVerifiedMapDatum(wgs)
+        XCTAssertEqual(model.route, route)
+        model.undoRoutePoint()
+        XCTAssertEqual(model.route.first?.point, route.first?.point)
+    }
+
+    @MainActor
     func testPointSelectionNeverSeedsAnEmptyRoute() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
