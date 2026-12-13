@@ -109,6 +109,7 @@ private struct ActivityDetails: View {
                     Spacer()
                     Text(title("海拔") + " " + (state.altitude.map { String(format: "%.1f m", $0) } ?? "—"))
                 }.font(.subheadline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.horizontal, 12).padding(.bottom, 6)
             }
         } else if state.status == .effective, let route = state.route {
             VStack(spacing: 6) {
@@ -127,7 +128,7 @@ private struct ActivityDetails: View {
                     if #available(iOS 17.0, *) {
                         Button(intent: RoutePlaybackIntent(session: route.session, paused: !route.paused)) {
                             playbackLabel(route)
-                        }.buttonStyle(.bordered).tint(.cyan)
+                        }.buttonStyle(.bordered).tint(.blue)
                     } else if let url = URL(string: "iap2loc://playback/" + route.session + (route.paused ? "/resume" : "/pause")) {
                         Link(destination: url) { playbackLabel(route) }
                     }
@@ -154,6 +155,8 @@ private struct ActivityDetails: View {
 
     private func playbackLabel(_ route: LocationStatusSnapshot.Route) -> some View {
         Label(title(route.paused ? "继续移动" : "暂停移动"),
-              systemImage: route.paused ? "play.fill" : "pause.fill").font(.footnote.bold()).lineLimit(1).minimumScaleFactor(0.7)
+              systemImage: route.paused ? "play.fill" : "pause.fill")
+            .font(.footnote.bold()).foregroundStyle(.blue)
+            .lineLimit(1).minimumScaleFactor(0.9).layoutPriority(1)
     }
 }

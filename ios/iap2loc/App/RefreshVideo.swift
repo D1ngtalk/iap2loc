@@ -82,10 +82,14 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
         return pip
     }
 
+    static var activeWindow: UIWindow? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive && $0.keyWindow != nil }?.keyWindow
+    }
+
     func start(_ state: LocationRefreshState) async -> Bool {
         guard AVPictureInPictureController.isPictureInPictureSupported(),
-              let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
-                .first(where: { $0.activationState == .foregroundActive })?.keyWindow else {
+              let window = Self.activeWindow else {
             Log.warn("PiP unavailable: no supported player or active window")
             return false
         }

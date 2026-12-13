@@ -8,6 +8,30 @@ import SwiftUI
 
 /// Proves the test bundle is hosted by the app and can reach its symbols.
 final class SmokeTests: XCTestCase {
+    @MainActor
+    func testActivityRefreshWaitsForForegroundWindow() async {
+        var checks = 0
+        let opened = await AppModel.waitForRefreshWindow(attempts: 3) {
+            checks += 1
+            return checks == 2
+        }
+        XCTAssertTrue(opened)
+        XCTAssertEqual(checks, 2)
+        let timedOut = await AppModel.waitForRefreshWindow(attempts: 1) { false }
+        XCTAssertFalse(timedOut)
+    }
+
+    @MainActor
+    func testActivityPointTitleAndSpeedSteps() {
+        let point = GeoPoint(31.23075, 121.482402)
+        XCTAssertEqual(AppModel.activityPointTitle(name: "  上海  ", point: point), "上海")
+        XCTAssertEqual(AppModel.activityPointTitle(name: " ", point: point), "31.230750, 121.482402")
+        XCTAssertEqual(AppModel.activitySpeed(15, increase: false, range: 0...20), 10)
+        XCTAssertEqual(AppModel.activitySpeed(10, increase: true, range: 0...20), 15)
+        XCTAssertEqual(AppModel.activitySpeed(18, increase: true, range: 0...20), 20)
+        XCTAssertEqual(AppModel.activitySpeed(7, increase: false, range: 5...200), 5)
+    }
+
     func testPiPWaitsForFramesAndRetriesOnlyBeforeWillStart() {
         var gate = PiPStartupGate()
         gate.enqueued(at: 0)

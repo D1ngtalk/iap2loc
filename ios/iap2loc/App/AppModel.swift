@@ -168,10 +168,38 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private var openingRefreshLink = false
+
     func handleRefreshLink(_ url: URL) async {
-        guard currentRefreshURL == url, hasRunningSession, locationStatus == .ineffective,
-              !locationRefresh.state.phase.isActive else { return }
+        guard !openingRefreshLink, url.lastPathComponent == activitySession else { return }
+        openingRefreshLink = true
+        defer { openingRefreshLink = false }
+        // A widget URL can arrive before scenePhase and the key window become active.
+        // Do not enter the refresh state until PiP can attach its source.
+        Log.info("PiP refresh link received, foreground=\(sceneActive)")
+        let ready = await Self.waitForRefreshWindow {
+            self.sceneActive && UIApplication.shared.applicationState == .active && RefreshVideo.activeWindow != nil
+        }
+        guard ready else {
+            Log.warn("PiP refresh link: foreground window unavailable")
+            return
+        }
+        updateLocationStatus()
+        guard currentRefreshURL == url else {
+            Log.info("PiP refresh link no longer applicable: \(locationStatus.rawValue)")
+            return
+        }
         await locationRefresh.start(promptURL: url)
+    }
+
+    static func waitForRefreshWindow(attempts: Int = 100, ready: () -> Bool) async -> Bool {
+        for _ in 0..<attempts {
+            guard !Task.isCancelled else { return false }
+            if ready() { return true }
+            do { try await Task.sleep(nanoseconds: 30_000_000) }
+            catch { return false }
+        }
+        return false
     }
 
     private var activitySnapshot: LocationStatusSnapshot {
@@ -192,10 +220,21 @@ final class AppModel: ObservableObject {
             } else if let point = sentPoint {
                 snapshot.accuracy = sentFrame?.accuracy
                 snapshot.altitude = sentFrame?.altitude
-                snapshot.coordinates = String(format: "%.6f, %.6f", point.latitude, point.longitude)
+                snapshot.coordinates = Self.activityPointTitle(name: targetName, point: point)
             }
         }
         return snapshot
+    }
+
+    static func activityPointTitle(name: String?, point: GeoPoint) -> String {
+        if let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            return String(name.prefix(100))
+        }
+        return String(format: "%.6f, %.6f", point.latitude, point.longitude)
+    }
+
+    static func activitySpeed(_ speed: Double, increase: Bool, range: ClosedRange<Double>) -> Double {
+        min(range.upperBound, max(range.lowerBound, speed + (increase ? 5 : -5)))
     }
 
     private func adjustActivitySpeed(session: String, increase: Bool) {
@@ -203,7 +242,7 @@ final class AppModel: ObservableObject {
               locationStatus == .effective, draft.mode == .path, !target.pathTimed,
               let speed = Double(draft.pathSpeedKmh) else { return }
         let range = pathSpeedProfile.range
-        let next = min(range.upperBound, max(range.lowerBound, speed + (increase ? 1 : -1)))
+        let next = Self.activitySpeed(speed, increase: increase, range: range)
         guard next != speed else { return }
         setQuickParameter(\.pathSpeedKmh, value: next)
         updateLocationStatus()
