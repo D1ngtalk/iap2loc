@@ -28,12 +28,6 @@ final class LocationRefreshController: ObservableObject {
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     private var foreground = true
     private var video: RefreshVideo?
-    private var finishedAt: Date?
-
-    var suppressPrompt: Bool {
-        state.phase.isActive || finishedAt.map { Date().timeIntervalSince($0) < 10 } == true
-    }
-
     init(model: AppModel, defaults: UserDefaults = .standard) {
         self.model = model; self.defaults = defaults
         state = defaults.data(forKey: Self.storageKey).flatMap { try? JSONDecoder().decode(LocationRefreshState.self, from: $0) }
@@ -56,7 +50,6 @@ final class LocationRefreshController: ObservableObject {
         }
         if let promptURL, model?.currentRefreshURL != promptURL { return }
         diagnostic = nil
-        model?.clearRefreshPrompt()
         video?.stop()
         video = nil
         var next = LocationRefreshState(); next.start()
@@ -74,6 +67,7 @@ final class LocationRefreshController: ObservableObject {
     @Published private(set) var videoFailed = false
     func openSettings() async {
         guard !preparingVideo, state.phase.isActive else { return }
+        model?.ensureActivityForRefresh()
         preparingVideo = true
         videoFailed = false
         defer { preparingVideo = false }
@@ -91,7 +85,10 @@ final class LocationRefreshController: ObservableObject {
                     Log.info("PiP launch cancelled")
                     return .cancelled
                 }
-                if ready && player.active { return .started }
+                if ready && player.active {
+                    self.model?.ensureActivityForRefresh()
+                    return .started
+                }
                 player.stop()
                 self.video = nil
                 return player.timedOut ? .timeout : .failed
@@ -196,9 +193,9 @@ final class LocationRefreshController: ObservableObject {
 
     private func update(_ next: LocationRefreshState) {
         state = next
+        model?.refreshLocalizedPresentation()
         if let data = try? JSONEncoder().encode(next) { defaults.set(data, forKey: Self.storageKey) }
         if !next.phase.isActive {
-            finishedAt = Date()
             if next.phase == .cancelled { video?.stop() }
             else { video?.finish(next) }
 

@@ -1,5 +1,6 @@
 import ActivityKit
 import Foundation
+import UIKit
 
 /// Availability facade keeps the application usable on iOS 16.0 and 16.1.
 @MainActor
@@ -27,9 +28,8 @@ final class LocationLiveActivityController {
 @MainActor
 private final class LiveActivityDriver {
     private var activity: Activity<LocationActivityAttributes>?
-    private var pending: (LocationStatusSnapshot, Bool)?
+    private var pending: (snapshot: LocationStatusSnapshot, end: Bool, alert: AlertConfiguration?)?
     private var last: LocationStatusSnapshot?
-    private var alertedURL: URL?
     private var task: Task<Void, Never>?
     private var stateTask: Task<Void, Never>?
 
@@ -46,17 +46,24 @@ private final class LiveActivityDriver {
 
     func begin(_ snapshot: LocationStatusSnapshot, desired: Bool, enabled: Bool, foreground: Bool) {
         guard desired, enabled, foreground, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        if activity?.activityState == .ended {
+            activity = nil
+            last = nil
+        }
+        if snapshot.refreshing == true {
+            Log.info("PiP location activity: " + (activity.map { String(describing: $0.activityState) } ?? "missing"))
+        }
         if activity == nil {
             do {
                 let created = try Activity.request(attributes: LocationActivityAttributes(),
                     content: snapshot.activityContent, pushType: nil)
                 activity = created
-                alertedURL = nil
                 last = snapshot
                 stateTask?.cancel()
                 stateTask = Task { [weak self] in
                     for await state in created.activityStateUpdates {
                         guard !Task.isCancelled else { return }
+                        Log.info("Location activity state: \(state)")
                         if state == .dismissed || state == .ended {
                             if self?.activity?.id == created.id { self?.activity = nil; self?.last = nil }
                             return
@@ -72,13 +79,16 @@ private final class LiveActivityDriver {
         guard activity != nil else { return }
         let end = !desired || !enabled || !ActivityAuthorizationInfo().areActivitiesEnabled
         guard end || snapshot != last else { return }
+        let background = !foreground && UIApplication.shared.applicationState == .background
+        let retained = pending?.snapshot.refreshURL == snapshot.refreshURL ? pending?.alert : nil
+        let alert = snapshot.refreshAlert(previous: last?.status, background: background)
         last = snapshot
-        pending = (snapshot, end)
+        pending = (snapshot, end, background ? (alert ?? retained) : nil)
         guard task == nil else { return }
         // Serialize writes; a slow update may never overwrite a newer disconnect/stop result.
         task = Task { [weak self] in
             guard let self else { return }
-            while let (snapshot, end) = self.pending {
+            while let (snapshot, end, requestedAlert) = self.pending {
                 self.pending = nil
                 guard let activity = self.activity else { continue }
                 let content = snapshot.activityContent
@@ -87,12 +97,8 @@ private final class LiveActivityDriver {
                     self.last = nil
                     await activity.end(content, dismissalPolicy: .after(Date().addingTimeInterval(10)))
                 } else {
-                    // Resolve after coalescing so a superseded prompt never alerts.
-                    let alert = snapshot.refreshAlert(previousURL: self.alertedURL)
-                    if alert != nil {
-                        self.alertedURL = snapshot.refreshURL
-                        Log.info("Refresh: requesting alert on existing location activity")
-                    }
+                    let alert = UIApplication.shared.applicationState == .background ? requestedAlert : nil
+                    if alert != nil { Log.info("Location activity: adoption lost in background") }
                     await activity.update(content, alertConfiguration: alert)
                 }
             }

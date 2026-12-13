@@ -49,8 +49,5 @@ struct LocationRefreshControls: View {
                     .font(.footnote).foregroundStyle(AppTheme.secondary)
             }
         }
-        Button(action: LocationSettingsShortcut.install) {
-            Label(L10n.text("添加快捷方式"), systemImage: "plus.app")
-        }.accessibilityIdentifier("connection.refresh.installShortcut")
     }
 }

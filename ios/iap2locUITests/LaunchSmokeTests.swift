@@ -92,10 +92,12 @@ final class LaunchSmokeTests: XCTestCase {
         XCTAssertFalse(app.buttons["console.start"].isEnabled)
         app.buttons["console.status"].tap()
         let refresh = app.buttons["connection.refresh"]
-        for _ in 0..<3 where !refresh.isHittable { app.swipeUp() }
+        XCTAssertTrue(refresh.waitForExistence(timeout: 5))
         XCTAssertTrue(refresh.isHittable)
         XCTAssertFalse(refresh.isEnabled, "refreshing must not start a location session or fabricate adoption")
-        XCTAssertTrue(app.buttons["connection.refresh.installShortcut"].exists)
+        let shortcut = app.buttons["connection.refresh.installShortcut"]
+        for _ in 0..<3 where !shortcut.isHittable { app.swipeUp() }
+        XCTAssertTrue(shortcut.isHittable)
         for _ in 0..<3 where !app.descendants(matching: .any)["connection.coordinatePolicy"].isHittable { app.swipeDown() }
         XCTAssertTrue(app.descendants(matching: .any)["connection.coordinatePolicy"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["connection.adoption"].exists)

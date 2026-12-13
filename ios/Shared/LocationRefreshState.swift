@@ -17,7 +17,7 @@ enum LocationRefreshPhase: String, Codable {
         case .countdown: return L10n.text("保持定位服务关闭", languageCode: languageCode)
         case .enableServices: return L10n.text("请重新开启定位服务", languageCode: languageCode)
         case .verifying: return L10n.text("正在确认定位结果", languageCode: languageCode)
-        case .enableAirplane: return L10n.text("请开启飞行模式后重试", languageCode: languageCode)
+        case .enableAirplane: return L10n.text("请开启飞行模式", languageCode: languageCode)
         case .succeeded: return L10n.text("定位刷新已生效", languageCode: languageCode)
         case .failed: return L10n.text("定位刷新未生效", languageCode: languageCode)
         case .cancelled: return L10n.text("已取消刷新定位", languageCode: languageCode)

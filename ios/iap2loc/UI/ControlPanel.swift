@@ -220,15 +220,6 @@ struct ControlPanel: View {
     // MARK: - Primary action
 
     @ViewBuilder private var primaryAction: some View {
-        if model.draft.mode == .path {
-            // Use the same two-line label footprint before and after starting a route.
-            primaryActionContent.labelStyle(ConsoleActionLabelStyle(titleHeight: 44))
-        } else {
-            primaryActionContent
-        }
-    }
-
-    @ViewBuilder private var primaryActionContent: some View {
         switch model.locationState {
         case .preparing:
             VStack(spacing: 4) {
@@ -261,6 +252,7 @@ struct ControlPanel: View {
                         Label(model.pathMovementPaused ? L10n.text("继续移动") : L10n.text("暂停移动"),
                               systemImage: model.pathMovementPaused ? "play.fill" : "pause.fill")
                             .font(.headline).foregroundStyle(AppTheme.onAccent)
+                            .lineLimit(1).minimumScaleFactor(0.65)
                             .frame(maxWidth: .infinity, minHeight: 32)
                     }
                     .locationActionStyle()
@@ -281,6 +273,7 @@ struct ControlPanel: View {
                 Label(model.locationState.isFailed ? L10n.text("重新连接") : L10n.text("启动定位"), systemImage: "play.fill")
                     .font(.headline)
                     .foregroundStyle(canStartLocation ? AppTheme.onAccent : AppTheme.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.65)
                     .frame(maxWidth: .infinity, minHeight: 32)
             }
             .locationActionStyle(enabled: canStartLocation)
@@ -298,6 +291,7 @@ struct ControlPanel: View {
         Button { model.stopLocation() } label: {
             Label(L10n.text("停止定位"), systemImage: "stop.fill")
                 .font(.headline).foregroundStyle(AppTheme.onAccent)
+                .lineLimit(1).minimumScaleFactor(0.65)
                 .frame(maxWidth: .infinity, minHeight: 32)
         }
         .locationActionStyle(destructive: true)

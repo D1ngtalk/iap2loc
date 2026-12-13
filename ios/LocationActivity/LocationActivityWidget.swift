@@ -39,12 +39,11 @@ struct LocationActivityWidget: Widget {
                     Text(status.localizedTitle(languageCode: code)).font(.headline).foregroundStyle(color(status))
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    if context.state.refreshURL != nil {
-                        Label(L10n.text("轻点刷新定位", languageCode: code), systemImage: "arrow.clockwise")
-                            .font(.headline).foregroundStyle(.orange)
-                    } else if context.isStale {
+                    if context.isStale {
                         Text(L10n.text("等待应用更新定位状态", languageCode: code))
                             .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        ActivityDetails(state: context.state, code: code)
                     }
                 }
             } compactLeading: {
@@ -66,5 +65,62 @@ struct LocationActivityWidget: Widget {
         case .stopped: return .secondary
         case .unauthenticated: return .red
         }
+    }
+}
+
+private struct ActivityDetails: View {
+    let state: LocationStatusSnapshot
+    let code: String
+
+    private func title(_ key: L10n.Message) -> String {
+        L10n.text(key, languageCode: code)
+    }
+
+    @ViewBuilder var body: some View {
+        if state.refreshing == true {
+            Label(title("正在刷新定位"), systemImage: "arrow.clockwise").foregroundStyle(.orange)
+        } else if let url = state.refreshURL, state.status == .ineffective {
+            HStack {
+                Text(title("需要刷新定位")).font(.subheadline)
+                Spacer()
+                Link(destination: url) {
+                    Label(title("刷新定位"), systemImage: "arrow.clockwise")
+                        .font(.footnote.bold()).padding(10).background(.orange, in: Capsule())
+                        .foregroundStyle(.black)
+                }
+            }
+        } else if state.status == .effective, let point = state.coordinates {
+            Text(point).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+        } else if state.status == .effective, let route = state.route {
+            VStack(spacing: 6) {
+                HStack {
+                    Text(title("路径进度") + " " + String(route.progress) + "%")
+                    Spacer()
+                    Text(title("到达时间") + " " + route.arrival)
+                }.font(.caption).lineLimit(1).minimumScaleFactor(0.75)
+                ProgressView(value: Double(route.progress), total: 100).tint(.green)
+                HStack {
+                    if let url = URL(string: "iap2loc://speed/" + route.session) {
+                        Link(destination: url) {
+                            Label(String(route.speedKmh) + " km/h", systemImage: "speedometer")
+                                .font(.headline.monospacedDigit()).padding(.vertical, 8)
+                        }
+                    }
+                    Spacer()
+                    if #available(iOS 17.0, *) {
+                        Button(intent: RoutePlaybackIntent(session: route.session, paused: !route.paused)) {
+                            playbackLabel(route)
+                        }.buttonStyle(.bordered)
+                    } else if let url = URL(string: "iap2loc://playback/" + route.session + (route.paused ? "/resume" : "/pause")) {
+                        Link(destination: url) { playbackLabel(route) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func playbackLabel(_ route: LocationStatusSnapshot.Route) -> some View {
+        Label(title(route.paused ? "继续移动" : "暂停移动"),
+              systemImage: route.paused ? "play.fill" : "pause.fill").font(.footnote.bold())
     }
 }

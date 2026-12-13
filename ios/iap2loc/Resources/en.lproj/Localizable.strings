@@ -582,7 +582,7 @@
 "保持定位服务关闭" = "Keep location off";
 "请重新开启定位服务" = "Turn Location Services Back On";
 "正在确认定位结果" = "Checking Location";
-"请开启飞行模式后重试" = "Enable Airplane Mode and Retry";
+"请开启飞行模式" = "Enable Airplane Mode";
 "定位刷新已生效" = "Location Refresh Successful";
 "定位刷新未生效" = "Location Refresh Unsuccessful";
 "已取消刷新定位" = "Location Refresh Cancelled";
@@ -607,3 +607,6 @@
 "无法检测飞行模式" = "Airplane Mode Detection Unavailable";
 "请手动开启飞行模式后，返回应用再次点击“刷新定位”。" = "Enable Airplane Mode manually, then return to the app and tap Refresh Location again.";
 "在定位状态页点击“刷新定位”，按提醒关闭定位服务 20 秒后重新开启；若仍未生效，再开启飞行模式重试。" = "Tap Refresh Location in Location Status. Follow the prompts to turn Location Services off for 20 seconds, then back on. If it still does not take effect, retry with Airplane Mode enabled.";
+"未生效 · 长按刷新" = "Inactive · Hold to refresh";
+"需要刷新定位" = "Location refresh needed";
+"正在刷新定位" = "Refreshing location";

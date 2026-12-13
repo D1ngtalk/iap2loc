@@ -35,6 +35,7 @@ struct RootView: View {
         .onOpenURL { url in
             guard url.scheme == "iap2loc" else { return }
             selected = 0
+            model.handleRouteLink(url)
             if url.host == "refresh" { Task { await model.handleRefreshLink(url) } }
         }
         .tint(AppTheme.accent)

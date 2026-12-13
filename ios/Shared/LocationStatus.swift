@@ -30,6 +30,16 @@ struct LocationStatusSnapshot: Codable, Hashable {
     var validUntil: Date?
     var languageCode: String? = nil
 
+    struct Route: Codable, Hashable {
+        let progress: Int
+        let arrival: String
+        let speedKmh: Int
+        let paused: Bool
+        let session: String
+    }
+    var route: Route?
+    var coordinates: String?
+    var refreshing: Bool?
     var refreshURL: URL? = nil
 
     var activityURL: URL? {

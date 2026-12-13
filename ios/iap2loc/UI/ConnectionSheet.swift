@@ -46,6 +46,7 @@ struct ConnectionSheet: View {
                     if let distance = model.distanceToDevice {
                         LabeledContent(L10n.text("系统定位距目标"), value: distance.distanceText)
                     }
+                    LocationRefreshControls(model: model, controller: model.locationRefresh)
                 } header: {
                     Text(L10n.text("定位状态"))
                 } footer: {
@@ -96,12 +97,6 @@ struct ConnectionSheet: View {
                 }
 
                 Section {
-                    LocationRefreshControls(model: model, controller: model.locationRefresh)
-                } header: {
-                    Text(L10n.text("刷新系统定位"))
-                }
-
-                Section {
                     if case .failed = model.locationState {
                         Button {
                             model.retryAccessory()
@@ -112,6 +107,9 @@ struct ConnectionSheet: View {
                         .accessibilityIdentifier("connection.retry")
                     }
 
+                    Button(action: LocationSettingsShortcut.install) {
+                        Label(L10n.text("添加快捷方式"), systemImage: "plus.app")
+                    }.accessibilityIdentifier("connection.refresh.installShortcut")
                     Button {
                         dismiss()
                         tab = 1

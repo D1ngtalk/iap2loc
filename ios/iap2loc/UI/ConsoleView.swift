@@ -100,6 +100,16 @@ struct ConsoleView: View {
         .onChange(of: model.target.jitterMeters) { radius in
             if radius > 0 { randomOffsetChoice = true }
         }
+        .sheet(isPresented: $model.showActivitySpeed) {
+            VStack {
+                if model.target.pathTimed {
+                    Text(L10n.text("按 GPX 时间戳回放；改用设定速度后可调整速度与抖动。"))
+                } else {
+                    RouteSpeedSlider(model: model)
+                }
+            }
+            .padding(24).presentationDetents([.medium]).presentationDragIndicator(.visible)
+        }
         .sheet(isPresented: $showSearch) {
             PlaceSearchSheet(model: model)
         }
@@ -246,8 +256,7 @@ struct ConsoleView: View {
             VStack(spacing: 10) {
                 searchBar
                 HStack(spacing: 8) {
-                    statusCapsule
-                    Spacer(minLength: 8)
+                    if !canRefresh { statusCapsule; Spacer(minLength: 8) }
                     if model.draft.mode == .path {
                         Group {
                         circleButton(drawing ? "checkmark" : "pencil.tip", label: drawing ? L10n.text("结束手绘") : L10n.text("手绘路径"), identifier: "console.route.draw") {
@@ -264,45 +273,72 @@ struct ConsoleView: View {
                         }
 
                     }
+                    if canRefresh { Spacer(minLength: 0); statusCapsule }
                 }
             }
         }
         .mapChromeRegion(.header, touches: mapTouchRegions)
     }
 
-    private var statusCapsule: some View {
-        Button {
-            showConnection = true
-        } label: {
-            HStack(spacing: 7) {
-                Image(systemName: model.locationStatus.symbol)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(statusColor)
-                Text(model.locationStatus.title)
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(AppTheme.text)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                if model.locationState == .preparing || model.locationState == .stopping {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .tint(AppTheme.text)
-                } else {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(AppTheme.secondary)
-                }
-            }
-            .padding(.horizontal, 13)
-            .padding(.vertical, 7)
-            .frame(minHeight: 44)
-            .contentShape(Capsule())
-            .liquidGlass(in: Capsule(), interactive: true)
+    private var canRefresh: Bool { model.locationStatus == .ineffective && model.hasRunningSession }
+
+    @ViewBuilder private var statusCapsule: some View {
+        if canRefresh {
+            statusLabel
+                .gesture(LongPressGesture(minimumDuration: 0.5).exclusively(before: TapGesture())
+                    .onEnded { gesture in
+                        switch gesture {
+                        case .first: startRefresh()
+                        case .second: showConnection = true
+                        }
+                    })
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(L10n.text("未生效 · 长按刷新"))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier("console.status")
+                .accessibilityAction { showConnection = true }
+                .accessibilityAction(named: Text(L10n.text("刷新定位"))) { startRefresh() }
+        } else {
+            Button { showConnection = true } label: { statusLabel }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("console.status")
+                .accessibilityLabel(L10n.text("定位状态：\(model.locationStatus.title)"))
+                .buttonHint(L10n.text("查看定位状态、连接与诊断")) { model.showToast($0) }
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("console.status")
-        .accessibilityLabel(L10n.text("定位状态：\(model.locationStatus.title)"))
-        .buttonHint(L10n.text("查看定位状态、连接与诊断")) { model.showToast($0) }
+    }
+
+    private func startRefresh() {
+        guard canRefresh else { return }
+        if model.locationRefresh.state.phase.isActive { showConnection = true; return }
+        Task { await model.locationRefresh.start() }
+    }
+
+    private var statusLabel: some View {
+        HStack(spacing: 7) {
+            Image(systemName: model.locationStatus.symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(statusColor)
+            Text(canRefresh ? L10n.text("未生效 · 长按刷新") : model.locationStatus.title)
+                .allowsTightening(true)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(AppTheme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.60)
+            if model.locationState == .preparing || model.locationState == .stopping {
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(AppTheme.text)
+            } else {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(AppTheme.secondary)
+            }
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 7)
+        .frame(minHeight: 44)
+        .contentShape(Capsule())
+        .liquidGlass(in: Capsule(), interactive: true)
     }
 
     private var statusColor: Color {

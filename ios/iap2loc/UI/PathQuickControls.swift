@@ -7,8 +7,6 @@ struct PathQuickControls: View {
     @Binding var offsetEnabled: Bool
     @State private var jitterEnabled = false
     @State private var previousJitter = 5.0
-    private var range: ClosedRange<Double> { model.pathSpeedProfile.range }
-    private var speed: Double { min(range.upperBound, max(range.lowerBound, Double(model.draft.pathSpeedKmh) ?? 5)) }
     private var jitter: Double { min(20, max(0, Double(model.draft.speedJitterKmh) ?? 0)) }
 
     var body: some View {
@@ -29,21 +27,7 @@ struct PathQuickControls: View {
                     selection: Binding(get: { model.pathSpeedProfile }, set: { model.choosePathSpeedProfile($0) }),
                     identifier: "console.path.speedMode")
                     .frame(height: 34)
-                HStack {
-                    Text(L10n.text("设定速度")).font(QuickControlType.label)
-                    Spacer()
-                    Text(String(format: "%.0f km/h", speed)).font(QuickControlType.value)
-                        .accessibilityIdentifier("console.path.speed.value")
-                }
-                Slider(value: Binding(get: { speed }, set: { model.setQuickParameter(\.pathSpeedKmh, value: $0) }),
-                       in: range, step: 1)
-                    .tint(AppTheme.accent).accessibilityLabel(L10n.text("设定速度"))
-                    .accessibilityIdentifier("console.path.speed")
-                HStack {
-                    Text(String(format: "%.0f km/h", range.lowerBound))
-                    Spacer()
-                    Text(String(format: "%.0f km/h", range.upperBound))
-                }.font(.caption).foregroundStyle(AppTheme.secondary)
+                RouteSpeedSlider(model: model)
                 AlignedSwitch(L10n.text("抖动"), identifier: "console.path.jitter.toggle", isOn: Binding(get: { jitterEnabled }, set: {
                     jitterEnabled = $0
                     model.setQuickParameter(\.speedJitterKmh, value: $0 ? previousJitter : 0)
@@ -101,5 +85,31 @@ struct PathProgressControls: View {
                 .disabled(model.target.routeLengthMeters <= 0)
         }
         .onDisappear { model.endRouteSeek() }
+    }
+}
+
+struct RouteSpeedSlider: View {
+    @ObservedObject var model: AppModel
+    private var range: ClosedRange<Double> { model.pathSpeedProfile.range }
+    private var speed: Double { min(range.upperBound, max(range.lowerBound, Double(model.draft.pathSpeedKmh) ?? 5)) }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text(L10n.text("设定速度")).font(QuickControlType.label)
+                Spacer()
+                Text(String(format: "%.0f km/h", speed)).font(QuickControlType.value)
+                    .accessibilityIdentifier("console.path.speed.value")
+            }
+            Slider(value: Binding(get: { speed }, set: { model.setQuickParameter(\.pathSpeedKmh, value: $0) }),
+                   in: range, step: 1)
+                .tint(AppTheme.accent).accessibilityLabel(L10n.text("设定速度"))
+                .accessibilityIdentifier("console.path.speed")
+            HStack {
+                Text(String(format: "%.0f km/h", range.lowerBound))
+                Spacer()
+                Text(String(format: "%.0f km/h", range.upperBound))
+            }.font(.caption).foregroundStyle(AppTheme.secondary)
+        }
     }
 }

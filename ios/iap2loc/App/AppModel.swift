@@ -146,29 +146,59 @@ final class AppModel: ObservableObject {
     let statusStore = LocationStatusStore()
     private let liveActivity = LocationLiveActivityController()
     lazy var locationRefresh = LocationRefreshController(model: self)
-    private var refreshPrompt = RefreshPrompt()
-    private var promptCheck: Task<Void, Never>?
+    private var activitySession = UUID().uuidString
+    @Published var showActivitySpeed = false
+    var currentRefreshURL: URL? {
+        guard locationStatus == .ineffective, hasRunningSession, !locationRefresh.state.phase.isActive else { return nil }
+        return URL(string: "iap2loc://refresh/" + activitySession)
+    }
 
-    var currentRefreshURL: URL? { locationStatus == .ineffective ? refreshPrompt.url : nil }
+    func handleRouteLink(_ url: URL) {
+        guard hasRunningSession, draft.mode == .path, locationStatus == .effective,
+              url.pathComponents.dropFirst().first == activitySession else { return }
+        if url.host == "speed" {
+            showActivitySpeed = true
+        } else if url.host == "playback", ["pause", "resume"].contains(url.lastPathComponent),
+                  pathMovementPaused != (url.lastPathComponent == "pause") {
+            togglePathMovement()
+        }
+    }
 
     func handleRefreshLink(_ url: URL) async {
-        guard refreshPrompt.url == url, hasRunningSession, locationStatus == .ineffective,
+        guard currentRefreshURL == url, hasRunningSession, locationStatus == .ineffective,
               !locationRefresh.state.phase.isActive else { return }
         await locationRefresh.start(promptURL: url)
     }
 
     private var activitySnapshot: LocationStatusSnapshot {
         var snapshot = statusStore.snapshot
-        if sceneActive { snapshot.refreshURL = currentRefreshURL }
+        snapshot.refreshURL = currentRefreshURL
+        snapshot.refreshing = locationRefresh.state.phase.isActive
+        if snapshot.status == .effective {
+            if draft.mode == .path {
+                let fraction = target.routeLengthMeters > 0 ? target.pathTravelledMeters / target.routeLengthMeters : 0
+                snapshot.route = .init(progress: Int((min(1, max(0, fraction)) * 100).rounded()),
+                                       arrival: pathArrivalText,
+                                       speedKmh: pathMovementPaused ? 0 : Int((target.resolvedPathSpeedMps * 3.6).rounded()),
+                                       paused: pathMovementPaused, session: activitySession)
+            } else {
+                snapshot.coordinates = String(format: "%.6f, %.6f", targetPoint.latitude, targetPoint.longitude)
+            }
+        }
         return snapshot
     }
 
-    func clearRefreshPrompt() {
-        promptCheck?.cancel()
-        promptCheck = nil
-        _ = refreshPrompt.observe(eligible: false)
-        liveActivity.synchronize(activitySnapshot, desired: accessory.isLocationDesired,
-                                 enabled: settings.liveActivities, foreground: sceneActive)
+    private func prepareActivitySession() {
+        activitySession = UUID().uuidString
+        if #available(iOS 17.0, *) {
+            RoutePlaybackIntent.apply = { [weak self] session, pause in
+                guard let self, self.activitySession == session, self.hasRunningSession,
+                      self.locationStatus == .effective, self.draft.mode == .path,
+                      self.pathMovementPaused != pause else { return }
+                self.togglePathMovement()
+                self.updateLocationStatus()
+            }
+        }
     }
 
     private var connectionBeganAt: Date?
@@ -547,25 +577,13 @@ final class AppModel: ObservableObject {
                          authenticationRejected: authenticationRejected, connected: connected,
                          running: locationState == .running, fix: reporter.fix, connectionBeganAt: connectionBeganAt))
         manager.target.setPathActive(shouldAdvancePath)
-        let eligible = hasRunningSession && locationStatus == .ineffective &&
-            accessory.isLocationDesired && !locationRefresh.suppressPrompt
-        // Keep an issued link valid during the brief inactive transition of a tap.
-        let keepLink = refreshPrompt.url != nil && UIApplication.shared.applicationState == .inactive
-        _ = refreshPrompt.observe(eligible: eligible && settings.liveActivities && (sceneActive || keepLink))
-        if !eligible || !sceneActive || !settings.liveActivities {
-            promptCheck?.cancel()
-            promptCheck = nil
-        } else if refreshPrompt.waiting && promptCheck == nil {
-            // The normal 400 ms sample interval would quantize 500 ms to 800 ms.
-            promptCheck = Task { @MainActor [weak self] in
-                do { try await Task.sleep(nanoseconds: UInt64(RefreshPrompt.delay * 1_000_000_000)) }
-                catch { return }
-                self?.promptCheck = nil
-                self?.updateLocationStatus()
-            }
-        }
         liveActivity.synchronize(activitySnapshot, desired: accessory.isLocationDesired,
                                  enabled: settings.liveActivities, foreground: sceneActive)
+    }
+
+    func ensureActivityForRefresh() {
+        liveActivity.begin(activitySnapshot, desired: accessory.isLocationDesired,
+                           enabled: settings.liveActivities, foreground: sceneActive)
     }
 
     func refreshLocalizedPresentation() {
@@ -609,6 +627,7 @@ final class AppModel: ObservableObject {
         wasConnected = false
         invalidateRouteRequest()
         if draft.mode == .point { manager.target.rerollPointOffset(); target = manager.target.snapshot() }
+        prepareActivitySession()
         accessory.startLocation(rate: draft.rate)
         locationSessionStarted = accessory.isLocationDesired
         updateLocationStatus()
@@ -617,7 +636,8 @@ final class AppModel: ObservableObject {
     }
 
     func stopLocation() {
-        _ = refreshPrompt.observe(eligible: false)
+        activitySession = UUID().uuidString
+        showActivitySpeed = false
         accessory.stopLocation()
         if locationRefresh.state.phase.isActive { locationRefresh.cancel() }
         updateLocationStatus()
@@ -632,6 +652,7 @@ final class AppModel: ObservableObject {
         if draft.mode == .point && !accessory.isLocationDesired {
             manager.target.rerollPointOffset(); target = manager.target.snapshot()
         }
+        if !accessory.isLocationDesired { prepareActivitySession() }
         accessory.retryNow(rate: draft.rate)
         locationSessionStarted = accessory.isLocationDesired
         updateLocationStatus()

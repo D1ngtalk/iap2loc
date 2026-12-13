@@ -52,11 +52,14 @@ final class SmokeTests: XCTestCase {
         XCTAssertEqual(preview.activityURL?.host, "refresh")
         XCTAssertNil(snapshot.refreshURL)
         if #available(iOS 16.2, *) {
-            XCTAssertNil(snapshot.refreshAlert(previousURL: nil))
-            XCTAssertNotNil(preview.refreshAlert(previousURL: nil))
-            XCTAssertNil(preview.refreshAlert(previousURL: preview.refreshURL))
+            XCTAssertNil(snapshot.refreshAlert(previous: .effective, background: true))
+            for previous in LocationStatus.allCases {
+                XCTAssertNil(preview.refreshAlert(previous: previous, background: false))
+                XCTAssertEqual(preview.refreshAlert(previous: previous, background: true) != nil, previous == .effective)
+            }
+            XCTAssertNil(preview.refreshAlert(previous: nil, background: true))
             preview.status = .effective
-            XCTAssertNil(preview.refreshAlert(previousURL: nil))
+            XCTAssertNil(preview.refreshAlert(previous: .effective, background: true))
         }
         var state = LocationRefreshState()
         let now = Date()
@@ -76,20 +79,12 @@ final class SmokeTests: XCTestCase {
         }
     }
 
-    func testRefreshPromptWaitsAndInvalidatesOldLinks() {
-        var prompt = RefreshPrompt()
-        let now = Date()
-        XCTAssertFalse(prompt.observe(eligible: true, now: now))
-        XCTAssertFalse(prompt.observe(eligible: true, now: now.addingTimeInterval(0.49)))
-        XCTAssertTrue(prompt.observe(eligible: true, now: now.addingTimeInterval(0.5)))
-        let first = prompt.url
-        XCTAssertEqual(first?.host, "refresh")
-        XCTAssertFalse(prompt.observe(eligible: true, now: now.addingTimeInterval(10)))
-        XCTAssertFalse(prompt.observe(eligible: false))
-        XCTAssertNil(prompt.url)
-        XCTAssertFalse(prompt.observe(eligible: true, now: now))
-        XCTAssertTrue(prompt.observe(eligible: true, now: now.addingTimeInterval(6)))
-        XCTAssertNotEqual(first, prompt.url)
+    func testRouteActivityRoundTrip() throws {
+        var state = LocationStatusSnapshot(status: .effective, observedAt: Date(), validUntil: nil)
+        state.route = .init(progress: 35, arrival: "18:32", speedKmh: 5, paused: false, session: "test")
+        let data = try JSONEncoder().encode(state)
+        XCTAssertLessThan(data.count, 4096)
+        XCTAssertEqual(try JSONDecoder().decode(LocationStatusSnapshot.self, from: data), state)
     }
 
     func testRefreshRequiresTwentySecondsThenFiveSecondsAndAnObservedAirplaneMode() throws {
