@@ -8,6 +8,7 @@ struct RootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selected = 0
     @State private var toast: String?
+    @State private var refreshBanner: URL?
     @State private var showOnboarding = false
 
     init(model: AppModel) {
@@ -39,6 +40,24 @@ struct RootView: View {
         }
         .tint(AppTheme.accent)
         .preferredColorScheme(settings.appearance.colorScheme)
+        .onReceive(model.$refreshBanner.removeDuplicates()) { refreshBanner = $0 }
+        .overlay(alignment: .top) {
+            if let url = refreshBanner, scenePhase == .active {
+                Button {
+                    Task { await model.handleRefreshLink(url) }
+                } label: {
+                    Label(L10n.text("轻点刷新定位"), systemImage: "arrow.clockwise")
+                        .font(.headline).foregroundStyle(.orange)
+                        .padding(.horizontal, 20).frame(minHeight: 44)
+                        .background(.black, in: Capsule())
+                }
+                .accessibilityIdentifier("refresh.fallback")
+                .task(id: url) {
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    if !Task.isCancelled, refreshBanner == url { refreshBanner = nil }
+                }
+            }
+        }
         .overlay(alignment: .bottom) {
             if let toast {
                 ToastBanner(text: toast)

@@ -29,6 +29,18 @@ final class LocationRefreshController: ObservableObject {
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     private var foreground = true
     private var video: RefreshVideo?
+    private var prepared: RefreshVideo?
+    func prepareVideo() {
+        guard prepared == nil, video?.active != true else { return }
+        let player = RefreshVideo()
+        player.prepare()
+        prepared = player
+    }
+
+    func releasePreparedVideo() {
+        prepared?.stop()
+        prepared = nil
+    }
     private var finishedAt: Date?
 
     var suppressPrompt: Bool {
@@ -72,26 +84,40 @@ final class LocationRefreshController: ObservableObject {
     }
 
     @Published private(set) var preparingVideo = false
+    @Published private(set) var videoFailed = false
     func openSettings() async {
         guard !preparingVideo, state.phase.isActive else { return }
         preparingVideo = true
+        videoFailed = false
         defer { preparingVideo = false }
         startPolling()
         if video?.active != true {
             video?.stop()
-            let player = RefreshVideo()
+            let player = prepared ?? RefreshVideo()
+            prepared = nil
             video = player
+            Log.info("PiP preparing")
             let ready = await player.start(state)
             guard video === player, state.phase.isActive, model?.hasRunningSession == true,
                   !Task.isCancelled else { player.stop(); return }
-            if !ready {
+            if !ready || !player.active {
                 player.stop()
                 video = nil
-                diagnostic = L10n.text("画中画不可用，请返回应用查看刷新步骤。")
+                videoFailed = true
+                let message = L10n.text("画中画启动失败，请重试或手动打开定位服务设置。")
+                diagnostic = message
+                model?.showToast(message)
+                return
             }
+            diagnostic = nil
         }
-        guard foreground else { return }
+        runShortcut()
+    }
+
+    func runShortcut() {
+        guard foreground, state.phase.isActive else { return }
         acquireBackgroundTime()
+        Log.info("PiP opening shortcut active=\(video?.active == true)")
         UIApplication.shared.open(LocationSettingsShortcut.runURL) { [weak self] opened in
             guard !opened else { return }
             Task { @MainActor in self?.diagnostic = L10n.text("无法运行快捷指令，请先添加“打开定位服务”快捷指令。") }
@@ -101,6 +127,7 @@ final class LocationRefreshController: ObservableObject {
     func setForeground(_ active: Bool) {
         foreground = active
         guard state.phase.isActive else { return }
+        Log.info("PiP foreground=\(active) active=\(video?.active == true)")
         if active {
             backgroundPaused = false
             endBackgroundTime()

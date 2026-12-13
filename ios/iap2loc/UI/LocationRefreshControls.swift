@@ -29,6 +29,10 @@ struct LocationRefreshControls: View {
             Button { Task { await controller.openSettings() } } label: {
                 Label(L10n.text("打开定位服务设置"), systemImage: "arrow.up.forward.app")
             }.disabled(controller.preparingVideo).accessibilityIdentifier("connection.refresh.settings")
+            if controller.videoFailed {
+                Button(L10n.text("不使用画中画，直接打开设置")) { controller.runShortcut() }
+                    .accessibilityIdentifier("connection.refresh.withoutVideo")
+            }
             Button(L10n.text("取消刷新"), role: .cancel) { controller.cancel() }
                 .accessibilityIdentifier("connection.refresh.cancel")
         } else {
@@ -40,6 +44,8 @@ struct LocationRefreshControls: View {
             }
             .disabled(starting || !model.hasRunningSession)
             .accessibilityIdentifier("connection.refresh")
+            .onAppear { controller.prepareVideo() }
+            .onDisappear { controller.releasePreparedVideo() }
             if !model.hasRunningSession {
                 Text(L10n.text("请先启动定位，再刷新系统定位。"))
                     .font(.footnote).foregroundStyle(AppTheme.secondary)

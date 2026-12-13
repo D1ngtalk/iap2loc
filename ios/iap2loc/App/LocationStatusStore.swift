@@ -3,12 +3,14 @@ import Combine
 
 /// Only prompt once per uninterrupted period of non-adoption.
 struct RefreshPrompt {
+    static let delay: TimeInterval = 0.5
     private var since: Date?
+    var waiting: Bool { since != nil && url == nil }
     private(set) var url: URL?
     mutating func observe(eligible: Bool, now: Date = Date()) -> Bool {
         guard eligible else { since = nil; url = nil; return false }
         guard let since else { self.since = now; return false }
-        guard url == nil, now.timeIntervalSince(since) >= 5 else { return false }
+        guard url == nil, now.timeIntervalSince(since) >= Self.delay else { return false }
         url = URL(string: "iap2loc://refresh/" + UUID().uuidString)
         return true
     }

@@ -147,6 +147,8 @@ final class AppModel: ObservableObject {
     private let liveActivity = LocationLiveActivityController()
     lazy var locationRefresh = LocationRefreshController(model: self)
     private var refreshPrompt = RefreshPrompt()
+    private var promptCheck: Task<Void, Never>?
+    @Published private(set) var refreshBanner: URL?
 
     var currentRefreshURL: URL? { locationStatus == .ineffective ? refreshPrompt.url : nil }
 
@@ -158,6 +160,9 @@ final class AppModel: ObservableObject {
 
     private var refreshPreview: RefreshPreview?
     func endRefreshPreview() {
+        promptCheck?.cancel()
+        promptCheck = nil
+        if refreshBanner != nil { refreshBanner = nil }
         refreshPreview?.end()
         refreshPreview = nil
     }
@@ -545,11 +550,22 @@ final class AppModel: ObservableObject {
         let prompt = refreshPrompt.observe(eligible: eligible && settings.liveActivities && (sceneActive || keepLink))
         if !eligible || !sceneActive || !settings.liveActivities {
             endRefreshPreview()
-        } else if prompt, #available(iOS 18.0, *) {
-            var preview = statusStore.snapshot
-            preview.languageCode = AppLanguageStore.shared.code
-            preview.refreshURL = refreshPrompt.url
-            refreshPreview = TransientRefreshPrompt(snapshot: preview)
+        } else if prompt {
+            if #available(iOS 18.0, *) {
+                var preview = statusStore.snapshot
+                preview.languageCode = AppLanguageStore.shared.code
+                preview.refreshURL = refreshPrompt.url
+                refreshPreview = TransientRefreshPrompt(snapshot: preview)
+            }
+            if refreshPreview == nil { refreshBanner = refreshPrompt.url }
+        } else if refreshPrompt.waiting && promptCheck == nil {
+            // The normal 400 ms sample interval would quantize 500 ms to 800 ms.
+            promptCheck = Task { @MainActor [weak self] in
+                do { try await Task.sleep(nanoseconds: UInt64(RefreshPrompt.delay * 1_000_000_000)) }
+                catch { return }
+                self?.promptCheck = nil
+                self?.updateLocationStatus()
+            }
         }
         // Only the foreground preview carries a refresh link.
         liveActivity.synchronize(statusStore.snapshot, desired: accessory.isLocationDesired,

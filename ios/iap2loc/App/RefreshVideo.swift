@@ -2,22 +2,30 @@ import AVKit
 import AVFoundation
 import UIKit
 
+private final class VideoSurface: UIView {
+    override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
+    var display: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }
+}
+
 /// A silent live video source. AVKit owns the floating window's size and corner.
 @MainActor
 final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
                           AVPictureInPictureSampleBufferPlaybackDelegate {
-    private let layer = AVSampleBufferDisplayLayer()
+    private let surface = VideoSurface()
+    private var layer: AVSampleBufferDisplayLayer { surface.display }
     private var controller: AVPictureInPictureController?
     private var previousAudio: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
     private var size = CGSize.zero
-    private var lastPhase: LocationRefreshPhase?
-    private var lastSecond: Int?
-    private var started = false
+    private var possible: NSKeyValueObservation?
+    private var startup: CheckedContinuation<Bool, Never>?
+    private var timeout: Task<Void, Never>?
+    private var requested = false
+    private var latest = LocationRefreshState()
     var active: Bool { controller?.isPictureInPictureActive == true }
 
     static func canvas(width: CGFloat) -> CGSize {
         let width = max(240, min(480, floor(width - 24)))
-        return CGSize(width: width, height: ceil(width / 2.35))
+        return CGSize(width: width, height: min(62, ceil(width / 6.3)))
     }
 
     static func remaining(_ state: LocationRefreshState, now: Date) -> Int? {
@@ -25,14 +33,39 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
         return min(20, max(0, Int(ceil(deadline.timeIntervalSince(now)))))
     }
 
+    // Allocate the player before the tap, without activating audio or covering the sheet.
+    func prepare() {
+        guard controller == nil, AVPictureInPictureController.isPictureInPictureSupported() else { return }
+        var clock: CMTimebase?
+        if CMTimebaseCreateWithSourceClock(allocator: kCFAllocatorDefault, sourceClock: CMClockGetHostTimeClock(),
+                                           timebaseOut: &clock) == noErr, let clock {
+            CMTimebaseSetTime(clock, time: CMClockGetTime(CMClockGetHostTimeClock()))
+            CMTimebaseSetRate(clock, rate: 1)
+            layer.controlTimebase = clock
+        }
+        let source = AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: layer,
+                                                                playbackDelegate: self)
+        let pip = AVPictureInPictureController(contentSource: source)
+        controller = pip
+        pip.delegate = self
+        pip.requiresLinearPlayback = true
+        surface.isUserInteractionEnabled = false
+        layer.videoGravity = .resizeAspect
+        layer.cornerRadius = 20
+        layer.masksToBounds = true
+    }
+
     func start(_ state: LocationRefreshState) async -> Bool {
-        guard AVPictureInPictureController.isPictureInPictureSupported(),
-              let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
-                .first(where: { $0.activationState == .foregroundActive })?.keyWindow else { return false }
+        prepare()
+        guard let pip = controller, let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.activationState == .foregroundActive })?.keyWindow else {
+            Log.warn("PiP unavailable: no supported player or active window")
+            return false
+        }
         let audio = AVAudioSession.sharedInstance()
         previousAudio = (audio.category, audio.mode, audio.categoryOptions)
         do {
-            try audio.setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
+            try audio.setCategory(.playback, mode: .moviePlayback)
             try audio.setActive(true)
         } catch {
             Log.warn("PiP audio: \(error.localizedDescription)")
@@ -42,44 +75,55 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
 
         let safe = window.bounds.inset(by: window.safeAreaInsets)
         size = Self.canvas(width: safe.width)
-        layer.frame = CGRect(x: safe.midX - size.width / 2, y: safe.minY + 6,
+        surface.frame = CGRect(x: safe.midX - size.width / 2, y: safe.minY + 6,
                              width: size.width, height: size.height)
-        layer.cornerRadius = 26
-        layer.masksToBounds = true
-        layer.videoGravity = .resizeAspect
-        window.layer.addSublayer(layer)
-        let source = AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: layer,
-                                                                playbackDelegate: self)
-        let pip = AVPictureInPictureController(contentSource: source)
-        controller = pip
-        pip.delegate = self
-        pip.requiresLinearPlayback = true
+        window.addSubview(surface)
         render(state)
-        var requested = false
-        for _ in 0..<60 {
-            guard !Task.isCancelled, controller === pip else { return false }
-            if started { return true }
-            if !requested && pip.isPictureInPicturePossible {
-                requested = true
-                pip.startPictureInPicture()
+        pip.invalidatePlaybackState()
+        return await withCheckedContinuation { continuation in
+            startup = continuation
+            possible = pip.observe(\.isPictureInPicturePossible, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor in self?.requestIfReady() }
             }
-            try? await Task.sleep(nanoseconds: 50_000_000)
+            timeout = Task { [weak self] in
+                // Prime the decoder with advancing timestamps until AVKit takes over.
+                for _ in 0..<30 {
+                    do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
+                    guard let self, self.startup != nil else { return }
+                    self.render(self.latest)
+                }
+                guard let self else { return }
+                Log.warn("PiP timeout requested=\(self.requested) ready=\(self.layer.isReadyForDisplay) error=\(String(describing: self.layer.error))")
+                self.completeStartup(false)
+            }
+            requestIfReady()
         }
-        if !started { Log.warn("PiP startup timeout") }
-        return started
+    }
+
+    private func requestIfReady() {
+        guard startup != nil, !requested, let controller, controller.isPictureInPicturePossible else { return }
+        requested = true
+        Log.info("PiP start requested")
+        controller.startPictureInPicture()
+    }
+
+    private func completeStartup(_ success: Bool) {
+        possible = nil
+        timeout?.cancel()
+        timeout = nil
+        let pending = startup
+        startup = nil
+        pending?.resume(returning: success)
     }
 
     func render(_ state: LocationRefreshState) {
         let now = Date()
-        let second = Self.remaining(state, now: now)
-        guard controller != nil else { return }
-        if layer.status == .failed { layer.flush(); lastPhase = nil }
-        guard lastPhase != state.phase || lastSecond != second,
-              layer.isReadyForMoreMediaData,
+        latest = state
+        guard controller != nil, surface.window != nil else { return }
+        if layer.status == .failed { layer.flush() }
+        guard layer.isReadyForMoreMediaData,
               let sample = Self.frame(state, size: size, now: now) else { return }
         layer.enqueue(sample)
-        lastPhase = state.phase
-        lastSecond = second
     }
 
     func finish(_ state: LocationRefreshState) {
@@ -95,8 +139,9 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
         controller?.delegate = nil
         controller?.stopPictureInPicture()
         controller = nil
-        started = false
-        layer.removeFromSuperlayer()
+        completeStartup(false)
+        requested = false
+        surface.removeFromSuperview()
         layer.flushAndRemoveImage()
         if let (category, mode, options) = previousAudio {
             previousAudio = nil
@@ -110,10 +155,8 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
         let id = ObjectIdentifier(pip)
         Task { @MainActor [weak self] in
             guard let self, let current = self.controller, ObjectIdentifier(current) == id else { return }
-            self.started = true
-            // Keep the source attached while PiP owns playback.
-            self.layer.frame.origin.y = -self.size.height - 10
-            Log.info("PiP started")
+            Log.info("PiP didStart active=\(current.isPictureInPictureActive)")
+            self.completeStartup(current.isPictureInPictureActive)
         }
     }
 
@@ -124,6 +167,7 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
     }
 
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ pip: AVPictureInPictureController) {
+        Log.info("PiP didStop")
         releasePlayer(ObjectIdentifier(pip))
     }
 
@@ -168,7 +212,7 @@ extension RefreshVideo {
         guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: buffer,
                                                            formatDescriptionOut: &format) == noErr,
               let format else { return nil }
-        var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
+        var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 2), presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
                                         decodeTimeStamp: .invalid)
         var sample: CMSampleBuffer?
         guard CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: buffer, formatDescription: format,
@@ -189,7 +233,8 @@ extension RefreshVideo {
         case .failed, .unavailable: tint = .systemRed
         default: tint = .systemOrange
         }
-        let scale = size.width / 360
+        let scale = min(size.width / 360, size.height / 58)
+        let width = size.width / scale
         func label(_ text: String, _ rect: CGRect, _ font: UIFont, _ color: UIColor, lines: Int = 1) {
             let label = UILabel()
             label.text = text
@@ -201,16 +246,15 @@ extension RefreshVideo {
             label.drawText(in: rect.applying(CGAffineTransform(scaleX: scale, y: scale)))
         }
         let icon = UIImage(systemName: "arrow.clockwise")?.withTintColor(tint, renderingMode: .alwaysOriginal)
-        icon?.draw(in: CGRect(x: 19 * scale, y: 17 * scale, width: 18 * scale, height: 20 * scale))
-        label("iap2loc", CGRect(x: 44, y: 12, width: 180, height: 30),
-              .systemFont(ofSize: 19 * scale, weight: .semibold), tint)
-        if let seconds = remaining(state, now: now) {
-            label(String(format: "0:%02d", seconds), CGRect(x: 263, y: 10, width: 80, height: 34),
-                  .monospacedDigitSystemFont(ofSize: 25 * scale, weight: .semibold), .white)
+        icon?.draw(in: CGRect(x: 15 * scale, y: 17 * scale, width: 21 * scale, height: 23 * scale))
+        let seconds = remaining(state, now: now)
+        if let seconds {
+            label(String(format: "0:%02d", seconds), CGRect(x: width - 76, y: 10, width: 65, height: 38),
+                  .monospacedDigitSystemFont(ofSize: 22 * scale, weight: .semibold), tint)
         }
-        label(state.phase.title(), CGRect(x: 18, y: 44, width: 324, height: 32),
-              .systemFont(ofSize: 22 * scale, weight: .semibold), .white)
-        label(state.phase.detail(), CGRect(x: 18, y: 76, width: 324, height: 65),
-              .systemFont(ofSize: 16 * scale), UIColor(white: 0.76, alpha: 1), lines: 3)
+        label("iap2loc", CGRect(x: 46, y: 4, width: 130, height: 20),
+              .systemFont(ofSize: 14 * scale, weight: .semibold), tint)
+        label(state.phase.title(), CGRect(x: 46, y: 22, width: width - (seconds == nil ? 60 : 128), height: 30),
+              .systemFont(ofSize: 19 * scale, weight: .semibold), .white)
     }
 }

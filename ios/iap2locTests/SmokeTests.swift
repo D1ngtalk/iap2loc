@@ -24,6 +24,8 @@ final class SmokeTests: XCTestCase {
         for width in [320, 375, 402, 440] {
             let size = RefreshVideo.canvas(width: CGFloat(width))
             XCTAssertEqual(size.width, CGFloat(width - 24))
+            XCTAssertLessThanOrEqual(size.height, 62)
+            XCTAssertLessThan(68 + size.height, 134)
             let frame = try XCTUnwrap(RefreshVideo.frame(state, size: size, now: now))
             XCTAssertTrue(frame.isValid)
             XCTAssertEqual(frame.numSamples, 1)
@@ -34,8 +36,8 @@ final class SmokeTests: XCTestCase {
         var prompt = RefreshPrompt()
         let now = Date()
         XCTAssertFalse(prompt.observe(eligible: true, now: now))
-        XCTAssertFalse(prompt.observe(eligible: true, now: now.addingTimeInterval(4)))
-        XCTAssertTrue(prompt.observe(eligible: true, now: now.addingTimeInterval(5)))
+        XCTAssertFalse(prompt.observe(eligible: true, now: now.addingTimeInterval(0.49)))
+        XCTAssertTrue(prompt.observe(eligible: true, now: now.addingTimeInterval(0.5)))
         let first = prompt.url
         XCTAssertEqual(first?.host, "refresh")
         XCTAssertFalse(prompt.observe(eligible: true, now: now.addingTimeInterval(10)))
