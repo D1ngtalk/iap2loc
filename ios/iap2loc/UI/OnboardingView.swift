@@ -70,7 +70,7 @@ struct OnboardingView: View {
             }
         }
         .sheet(isPresented: $showDisclaimer, onDismiss: syncDisclaimerRead) {
-            DisclaimerView {
+            DisclaimerView(requiresReading: !hasReadDisclaimer) {
                 hasReadDisclaimer = true
                 model.settings.disclaimerReadDigest = DisclaimerDocument.revision
             }

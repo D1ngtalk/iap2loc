@@ -282,13 +282,12 @@ final class InterfaceTests: XCTestCase {
         XCTAssertTrue(app.buttons["disclaimer.done"].waitForExistence(timeout: 5))
         app.buttons["disclaimer.done"].tap()
         let alert = app.alerts["请完整阅读免责声明"]
-        for button in ["onboarding.close", "onboarding.next"] {
-            app.buttons[button].tap()
-            XCTAssertTrue(alert.waitForExistence(timeout: 5))
-            alert.buttons["好"].tap()
-        }
-        XCTAssertFalse(app.switches["onboarding.consent"].exists)
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["好"].tap()
+        XCTAssertTrue(app.buttons["disclaimer.done"].waitForExistence(timeout: 5))
         readOnboardingDisclaimer()
+        XCTAssertTrue(app.buttons["onboarding.disclaimer"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.switches["onboarding.consent"].exists)
         XCTAssertEqual(app.buttons["onboarding.disclaimer"].value as? String, "已阅读")
         app.buttons["onboarding.next"].tap()
         waitForOnboardingPage("导入 MFi 身份")
@@ -610,6 +609,7 @@ final class InterfaceTests: XCTestCase {
     func testDisclaimerLinksOpenTheBundledDocument() {
         launch(extra: ["-onboardingDone", "NO"])
         if app.buttons["disclaimer.done"].waitForExistence(timeout: 2) {
+            finishReadingDisclaimer()
             app.buttons["disclaimer.done"].tap()
         }
         let link = app.buttons["onboarding.disclaimer"]

@@ -220,17 +220,20 @@ final class AppModel: ObservableObject {
             } else if let point = sentPoint {
                 snapshot.accuracy = sentFrame?.accuracy
                 snapshot.altitude = sentFrame?.altitude
-                snapshot.coordinates = Self.activityPointTitle(name: targetName, point: point)
+                snapshot.pointName = Self.activityPointName(targetName)
+                snapshot.coordinates = Self.activityCoordinates(point)
             }
         }
         return snapshot
     }
 
-    static func activityPointTitle(name: String?, point: GeoPoint) -> String {
-        if let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
-            return String(name.prefix(100))
-        }
-        return String(format: "%.6f, %.6f", point.latitude, point.longitude)
+    static func activityPointName(_ name: String?) -> String? {
+        guard let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        return String(name.prefix(100))
+    }
+
+    static func activityCoordinates(_ point: GeoPoint) -> String {
+        String(format: "%.2f, %.2f", point.latitude, point.longitude)
     }
 
     static func activitySpeed(_ speed: Double, increase: Bool, range: ClosedRange<Double>) -> Double {

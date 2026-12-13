@@ -24,8 +24,10 @@ final class SmokeTests: XCTestCase {
     @MainActor
     func testActivityPointTitleAndSpeedSteps() {
         let point = GeoPoint(31.23075, 121.482402)
-        XCTAssertEqual(AppModel.activityPointTitle(name: "  上海  ", point: point), "上海")
-        XCTAssertEqual(AppModel.activityPointTitle(name: " ", point: point), "31.230750, 121.482402")
+        XCTAssertEqual(AppModel.activityPointName("  上海  "), "上海")
+        XCTAssertNil(AppModel.activityPointName(" "))
+        XCTAssertEqual(AppModel.activityCoordinates(point), "31.23, 121.48")
+        XCTAssertEqual(AppModel.activityCoordinates(GeoPoint(-12.456, 30)), "-12.46, 30.00")
         XCTAssertEqual(AppModel.activitySpeed(15, increase: false, range: 0...20), 10)
         XCTAssertEqual(AppModel.activitySpeed(10, increase: true, range: 0...20), 15)
         XCTAssertEqual(AppModel.activitySpeed(18, increase: true, range: 0...20), 20)

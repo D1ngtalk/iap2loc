@@ -29,7 +29,7 @@ struct LocationActivityWidget: Widget {
             let code = context.state.languageCode ?? AppLanguage.system.resolvedCode()
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    brand(status).padding(.leading, 6)
+                    brand(status).padding(.leading, 12)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     heading(status, code).padding(.trailing, 12)
@@ -102,8 +102,14 @@ private struct ActivityDetails: View {
             }
         } else if state.status == .effective, let point = state.coordinates {
             VStack(spacing: 8) {
-                Text(point).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
-                    .frame(maxWidth: .infinity, alignment: .leading).privacySensitive()
+                HStack(spacing: 8) {
+                    Text(state.pointName ?? title("已选择位置"))
+                        .truncationMode(.tail)
+                    Spacer(minLength: 0)
+                    Text(point).monospacedDigit().layoutPriority(1)
+                }
+                .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.8)
+                .privacySensitive()
                 HStack {
                     Text(title("精度") + " " + (state.accuracy.map { String(format: "±%.1f m", $0) } ?? "—"))
                     Spacer()

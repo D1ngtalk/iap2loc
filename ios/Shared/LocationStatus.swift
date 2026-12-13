@@ -40,6 +40,7 @@ struct LocationStatusSnapshot: Codable, Hashable {
         var canIncrease = false
     }
     var route: Route?
+    var pointName: String?
     var coordinates: String?
     var accuracy: Double?
     var altitude: Double?

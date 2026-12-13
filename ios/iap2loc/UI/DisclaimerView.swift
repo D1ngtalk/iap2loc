@@ -19,7 +19,9 @@ enum DisclaimerDocument {
 struct DisclaimerView: View {
     @ObservedObject private var appLanguage = AppLanguageStore.shared
     @Environment(\.dismiss) private var dismiss
+    var requiresReading = false
     var onReadComplete: () -> Void = {}
+    @State private var showReadWarning = false
     @State private var recordedRead = false
     private let paragraphs = DisclaimerDocument.paragraphs
 
@@ -47,10 +49,21 @@ struct DisclaimerView: View {
             .navigationTitle(L10n.text("免责声明")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(L10n.text("完成")) { dismiss() }.accessibilityIdentifier("disclaimer.done")
+                    Button(L10n.text("关闭")) {
+                        guard !requiresReading || recordedRead else {
+                            showReadWarning = true
+                            return
+                        }
+                        dismiss()
+                    }
+                        .accessibilityIdentifier("disclaimer.done")
                         .accessibilityValue(recordedRead ? L10n.text("已阅读") : L10n.text("未读完"))
                 }
             }
+        }
+        .interactiveDismissDisabled(requiresReading && !recordedRead)
+        .alert(L10n.text("请完整阅读免责声明"), isPresented: $showReadWarning) {
+            Button(L10n.text("好"), role: .cancel) {}
         }
         .tint(AppTheme.accent)
     }

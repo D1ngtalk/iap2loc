@@ -35,14 +35,9 @@ final class LaunchSmokeTests: XCTestCase {
         let done = app.buttons["disclaimer.done"]
         XCTAssertTrue(done.waitForExistence(timeout: 15), "unread disclaimer must open automatically")
         done.tap()
-        XCTAssertFalse(app.switches["onboarding.consent"].exists)
-        let next = app.buttons["onboarding.next"]
-        XCTAssertTrue(next.isEnabled)
-        next.tap()
         let warning = app.alerts["Please read the entire disclaimer"]
         XCTAssertTrue(warning.waitForExistence(timeout: 5))
         warning.buttons.firstMatch.tap()
-        app.buttons["onboarding.disclaimer"].tap()
         XCTAssertTrue(done.waitForExistence(timeout: 5))
         let scroll = app.scrollViews["disclaimer.scroll"]
         let end = app.staticTexts["disclaimer.end"]
@@ -58,6 +53,10 @@ final class LaunchSmokeTests: XCTestCase {
         let read = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Read"), object: done)
         XCTAssertEqual(XCTWaiter.wait(for: [read], timeout: 5), .completed)
         done.tap()
+        let next = app.buttons["onboarding.next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertTrue(next.isEnabled)
+        XCTAssertFalse(app.switches["onboarding.consent"].exists)
         let welcome = XCTAttachment(screenshot: app.screenshot())
         welcome.name = "onboarding-next-disclaimer-english"
         welcome.lifetime = .keepAlways
