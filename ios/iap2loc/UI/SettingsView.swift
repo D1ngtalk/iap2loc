@@ -88,6 +88,8 @@ struct SettingsView: View {
                     LogExportButton {
                         SettingsLinkLabel(title: L10n.text("导出日志"), detail: L10n.text("分享完整事件记录"), symbol: "square.and.arrow.up")
                     }
+                    .id(appLanguage.code)
+                    .accessibilityIdentifier("settings.exportLogs")
                 }
                 Section {
                     BrandFooter(onDisclaimer: { showDisclaimer = true })

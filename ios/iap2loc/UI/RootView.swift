@@ -32,7 +32,11 @@ struct RootView: View {
                 .tabItem { Label(L10n.text("设置"), systemImage: selected == 2 ? "gearshape.fill" : "gearshape") }
                 .tag(2)
         }
-        .onOpenURL { url in if url.scheme == "iap2loc" { selected = 0 } }
+        .onOpenURL { url in
+            guard url.scheme == "iap2loc" else { return }
+            selected = 0
+            if url.host == "refresh" { Task { await model.handleRefreshLink(url) } }
+        }
         .tint(AppTheme.accent)
         .preferredColorScheme(settings.appearance.colorScheme)
         .overlay(alignment: .bottom) {

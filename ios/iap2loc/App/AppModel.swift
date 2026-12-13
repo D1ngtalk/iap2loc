@@ -146,9 +146,20 @@ final class AppModel: ObservableObject {
     let statusStore = LocationStatusStore()
     private let liveActivity = LocationLiveActivityController()
     lazy var locationRefresh = LocationRefreshController(model: self)
+    private var refreshPrompt = RefreshPrompt()
+
+    var currentRefreshURL: URL? { locationStatus == .ineffective ? refreshPrompt.url : nil }
+
+    func handleRefreshLink(_ url: URL) async {
+        guard refreshPrompt.url == url, hasRunningSession, locationStatus == .ineffective,
+              !locationRefresh.state.phase.isActive else { return }
+        await locationRefresh.start(promptURL: url)
+    }
+
     private var activitySnapshot: LocationStatusSnapshot {
         var snapshot = statusStore.snapshot
         snapshot.refresh = locationRefresh.presentation
+        snapshot.refreshURL = refreshPrompt.url
         return snapshot
     }
 
@@ -534,8 +545,10 @@ final class AppModel: ObservableObject {
                          authenticationRejected: authenticationRejected, connected: connected,
                          running: locationState == .running, fix: reporter.fix, connectionBeganAt: connectionBeganAt))
         manager.target.setPathActive(shouldAdvancePath)
+        let prompt = refreshPrompt.observe(eligible: hasRunningSession && locationStatus == .ineffective &&
+            accessory.isLocationDesired && settings.liveActivities && locationRefresh.presentation == nil)
         liveActivity.synchronize(activitySnapshot, desired: accessory.isLocationDesired,
-                                 enabled: settings.liveActivities, foreground: sceneActive)
+                                 enabled: settings.liveActivities, foreground: sceneActive, alert: prompt)
     }
 
     func refreshLocalizedPresentation() {
@@ -587,6 +600,7 @@ final class AppModel: ObservableObject {
     }
 
     func stopLocation() {
+        _ = refreshPrompt.observe(eligible: false)
         accessory.stopLocation()
         updateLocationStatus()
         refreshLater()

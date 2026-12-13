@@ -5,7 +5,7 @@ import UIKit
 import UserNotifications
 
 enum LocationSettingsShortcut {
-    static let installURL = URL(string: "https://www.icloud.com/shortcuts/6f886e91102e44a2be14061e745742e5")!
+    static let installURL = URL(string: "https://www.icloud.com/shortcuts/53090711dfc74f57a1d9d41d1c81cf18")!
     static var runURL: URL {
         var url = URLComponents()
         url.scheme = "shortcuts"; url.host = "run-shortcut"
@@ -42,19 +42,28 @@ final class LocationRefreshController: ObservableObject {
         notifications.onOpenSettings = { [weak self] in self?.openSettings() }
     }
 
-    func start() async {
+    private var starting = false
+    func start(promptURL: URL? = nil) async {
+        guard !starting, !state.phase.isActive else { return }
+        starting = true
+        defer { starting = false }
         guard model?.hasRunningSession == true else {
             diagnostic = L10n.text("请先启动定位，再刷新系统定位。")
             return
         }
         let permitted = await notifications.requestPermission()
         guard model?.hasRunningSession == true else { return }
+        if let promptURL, model?.currentRefreshURL != promptURL { return }
         diagnostic = permitted ? nil : L10n.text("通知未获允许；后台时间不足时，请返回应用继续查看刷新步骤。")
         var next = LocationRefreshState(); next.start()
-        update(next, alert: true)
+        update(next, alert: false)
         acquireBackgroundTime()
         startPolling()
         openSettings()
+        // Wait out the Shortcuts transition. Never replay a superseded instruction.
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        guard !Task.isCancelled, state == next, model?.hasRunningSession == true else { return }
+        model?.refreshActivityForLocationRefresh(alert: true)
     }
 
     func cancel() {
@@ -194,6 +203,9 @@ private final class RefreshNotifications: NSObject, UNUserNotificationCenterDele
         if state.phase == .countdown, let deadline = state.deadline {
             schedule(title: LocationRefreshPhase.enableServices.title(), body: LocationRefreshPhase.enableServices.detail(),
                      after: max(1, deadline.timeIntervalSinceNow))
+        } else if state.phase == .disableServices && state.attempt == 1 {
+            // The delayed Live Activity alert is primary when available.
+            schedule(title: state.phase.title(), body: state.phase.detail(), after: 4)
         } else if state.phase == .disableServices || state.phase == .enableAirplane {
             schedule(title: state.phase.title(), body: state.phase.detail(), after: 1)
         } else if state.phase == .unavailable {

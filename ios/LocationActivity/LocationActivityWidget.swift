@@ -19,6 +19,9 @@ struct LocationActivityWidget: Widget {
                     Text("iap2loc").font(.caption).foregroundStyle(.secondary)
                     if let refresh = context.state.refresh {
                         RefreshActivityContent(refresh: refresh, code: code)
+                    } else if context.state.refreshURL != nil {
+                        Text(status.localizedTitle(languageCode: code)).font(.headline)
+                        Text(L10n.text("轻点刷新定位", languageCode: code)).font(.subheadline)
                     } else { Text(status.localizedTitle(languageCode: code)).font(.headline) }
                 }
                 Spacer()
@@ -27,7 +30,7 @@ struct LocationActivityWidget: Widget {
             .padding(18)
             .activityBackgroundTint(Color(uiColor: .secondarySystemBackground))
             .activitySystemActionForegroundColor(Color.primary)
-            .widgetURL(URL(string: "iap2loc://console"))
+            .widgetURL(context.state.activityURL)
         } dynamicIsland: { context in
             let status = context.state.status(at: Date(), stale: context.isStale)
             let code = context.state.languageCode ?? AppLanguage.system.resolvedCode()
@@ -45,7 +48,8 @@ struct LocationActivityWidget: Widget {
                     if let refresh = context.state.refresh {
                         RefreshActivityContent(refresh: refresh, code: code)
                     } else {
-                        Text(context.isStale ? L10n.text("等待应用更新定位状态", languageCode: code) : L10n.text("虚拟定位", languageCode: code))
+                        Text(context.state.refreshURL != nil ? L10n.text("轻点刷新定位", languageCode: code) :
+                             context.isStale ? L10n.text("等待应用更新定位状态", languageCode: code) : L10n.text("虚拟定位", languageCode: code))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -65,7 +69,7 @@ struct LocationActivityWidget: Widget {
             } minimal: {
                 Image(systemName: context.state.refresh == nil ? status.symbol : "arrow.clockwise").foregroundStyle(color(status))
             }
-            .widgetURL(URL(string: "iap2loc://console"))
+            .widgetURL(context.state.activityURL)
             .keylineTint(color(status))
         }
     }
@@ -85,14 +89,18 @@ private struct RefreshActivityContent: View {
     let code: String
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(refresh.phase.title(languageCode: code)).font(.headline)
-            if refresh.phase == .countdown, let deadline = refresh.deadline {
-                Text(timerInterval: deadline.addingTimeInterval(-20)...deadline, countsDown: true)
-                    .font(.title3.monospacedDigit())
-                    .accessibilityLabel(L10n.text("刷新定位倒计时", languageCode: code))
+            HStack(spacing: 6) {
+                Text(refresh.phase.title(languageCode: code)).font(.headline)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                if refresh.phase == .countdown, let deadline = refresh.deadline {
+                    Text(timerInterval: deadline.addingTimeInterval(-20)...deadline, countsDown: true)
+                        .font(.headline.monospacedDigit()).frame(width: 54)
+                        .accessibilityLabel(L10n.text("刷新定位倒计时", languageCode: code))
+                }
             }
             Text(refresh.phase.detail(languageCode: code)).font(.caption).foregroundStyle(.secondary)
-                .lineLimit(3)
+                .lineLimit(2).minimumScaleFactor(0.85)
+                .padding(.bottom, 5)
         }
     }
 }

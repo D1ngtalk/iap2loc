@@ -176,21 +176,27 @@ struct OnboardingView: View {
         }
     }
 
+    private var acknowledgement: AttributedString {
+        var text = AttributedString(L10n.text("点击下一步，即表示您已阅读并知悉") + " ")
+        var link = AttributedString(L10n.text("免责声明"))
+        link.foregroundColor = AppTheme.accent
+        text.append(link)
+        return text
+    }
+
     private var footer: some View {
         VStack(spacing: 12) {
             if page == 0 {
-                HStack(spacing: 8) {
-                    HStack(spacing: 4) {
-                        Text(L10n.text("点击下一步，即表示您已阅读并知悉"))
-                        Button(L10n.text("免责声明")) { showDisclaimer = true }
-                            .buttonStyle(.plain).foregroundStyle(AppTheme.accent)
-                            .fixedSize()
-                            .padding(.vertical, 12)
-                            .accessibilityIdentifier("onboarding.disclaimer")
-                            .accessibilityValue(hasReadDisclaimer ? L10n.text("已阅读") : L10n.text("未读完"))
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
+                Button { showDisclaimer = true } label: {
+                    Text(acknowledgement)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("onboarding.disclaimer")
+                .accessibilityValue(hasReadDisclaimer ? L10n.text("已阅读") : L10n.text("未读"))
                 .font(.footnote)
             }
         HStack(spacing: 12) {

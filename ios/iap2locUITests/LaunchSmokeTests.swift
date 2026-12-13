@@ -164,6 +164,10 @@ final class LaunchSmokeTests: XCTestCase {
         add(english)
         app.buttons["language.system"].tap()
         XCTAssertTrue(app.tabBars.buttons["Console"].exists)
+        app.navigationBars["Language"].buttons.element(boundBy: 0).tap()
+        let export = app.buttons["settings.exportLogs"]
+        for _ in 0..<4 where !export.isHittable { app.swipeUp() }
+        XCTAssertTrue(export.label.contains("Export Logs"))
         app.tabBars.buttons["Console"].tap()
         XCTAssertTrue(app.buttons["console.start"].label.contains("Start Location"))
         app.buttons["console.status"].tap()

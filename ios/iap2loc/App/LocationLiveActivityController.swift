@@ -85,10 +85,13 @@ private final class LiveActivityDriver {
                     self.last = nil
                     await activity.end(content, dismissalPolicy: .after(Date().addingTimeInterval(10)))
                 } else {
-                    let configuration: AlertConfiguration? = alert && snapshot.refresh != nil ? AlertConfiguration(
-                        title: "iap2loc",
-                        body: LocalizedStringResource(stringLiteral: snapshot.refresh!.phase.title(languageCode: snapshot.languageCode)),
-                        sound: .default) : nil
+                    let message = snapshot.refresh?.phase.title(languageCode: snapshot.languageCode)
+                        ?? (snapshot.refreshURL == nil ? nil : L10n.text("轻点刷新定位", languageCode: snapshot.languageCode))
+                    var configuration: AlertConfiguration?
+                    if alert, let message {
+                        configuration = AlertConfiguration(title: "iap2loc",
+                            body: LocalizedStringResource(stringLiteral: message), sound: .default)
+                    }
                     await activity.update(content, alertConfiguration: configuration)
                 }
             }

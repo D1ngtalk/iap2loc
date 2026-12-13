@@ -154,6 +154,7 @@ extension Date {
 
 /// Format the full log only after an explicit export, never while a settings list is rendering.
 struct LogExportButton<Label: View>: View {
+    @ObservedObject private var language = AppLanguageStore.shared
     @ViewBuilder var label: () -> Label
     @State private var export: LogExport?
 

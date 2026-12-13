@@ -5,6 +5,22 @@ import SwiftUI
 
 /// Proves the test bundle is hosted by the app and can reach its symbols.
 final class SmokeTests: XCTestCase {
+    func testRefreshPromptWaitsAndInvalidatesOldLinks() {
+        var prompt = RefreshPrompt()
+        let now = Date()
+        XCTAssertFalse(prompt.observe(eligible: true, now: now))
+        XCTAssertFalse(prompt.observe(eligible: true, now: now.addingTimeInterval(4)))
+        XCTAssertTrue(prompt.observe(eligible: true, now: now.addingTimeInterval(5)))
+        let first = prompt.url
+        XCTAssertEqual(first?.host, "refresh")
+        XCTAssertFalse(prompt.observe(eligible: true, now: now.addingTimeInterval(10)))
+        XCTAssertFalse(prompt.observe(eligible: false))
+        XCTAssertNil(prompt.url)
+        XCTAssertFalse(prompt.observe(eligible: true, now: now))
+        XCTAssertTrue(prompt.observe(eligible: true, now: now.addingTimeInterval(6)))
+        XCTAssertNotEqual(first, prompt.url)
+    }
+
     func testRefreshRequiresTwentySecondsThenFiveSecondsAndAnObservedAirplaneMode() throws {
         let start = Date(timeIntervalSince1970: 1000)
         var state = LocationRefreshState(); state.start()
@@ -58,7 +74,7 @@ final class SmokeTests: XCTestCase {
         XCTAssertEqual(components.scheme, "shortcuts")
         XCTAssertEqual(components.host, "run-shortcut")
         XCTAssertEqual(components.queryItems?.first(where: { $0.name == "name" })?.value, "打开定位服务")
-        XCTAssertEqual(LocationSettingsShortcut.installURL.lastPathComponent, "6f886e91102e44a2be14061e745742e5")
+        XCTAssertEqual(LocationSettingsShortcut.installURL.lastPathComponent, "53090711dfc74f57a1d9d41d1c81cf18")
     }
 
     @MainActor

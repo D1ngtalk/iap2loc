@@ -1,6 +1,19 @@
 import Foundation
 import Combine
 
+/// Only prompt once per uninterrupted period of non-adoption.
+struct RefreshPrompt {
+    private var since: Date?
+    private(set) var url: URL?
+    mutating func observe(eligible: Bool, now: Date = Date()) -> Bool {
+        guard eligible else { since = nil; url = nil; return false }
+        guard let since else { self.since = now; return false }
+        guard url == nil, now.timeIntervalSince(since) >= 5 else { return false }
+        url = URL(string: "iap2loc://refresh/" + UUID().uuidString)
+        return true
+    }
+}
+
 struct LocationStatusInput {
     var credentialsValid: Bool
     var authenticationRejected: Bool
