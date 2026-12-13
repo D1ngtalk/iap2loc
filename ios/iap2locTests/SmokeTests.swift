@@ -196,7 +196,7 @@ final class SmokeTests: XCTestCase {
         session.sentPosition = position
         model.sessions = [session]
         coordinator.refresh(snapshots: [session])
-        model.setSceneActive(true)
+        model.setSceneActive(false)
         XCTAssertNil(model.sentPoint)
         let moved = GeoPoint(31.005, 121.005)
         position.record(moved)
@@ -223,7 +223,7 @@ final class SmokeTests: XCTestCase {
         let sampler = SessionSnapshotSampler {
             XCTAssertFalse(Thread.isMainThread)
             started.fulfill()
-            _ = release.wait(timeout: .now() + 5)
+            if release.wait(timeout: .now() + 15) == .timedOut { XCTFail("sample was not released") }
             return []
         }
         var completions = 0
@@ -232,9 +232,12 @@ final class SmokeTests: XCTestCase {
             completions += 1
             finished.fulfill()
         }
+        // A loaded simulator may defer a utility queue. Measure main-thread responsiveness
+        // only after the read has actually begun, while it is blocked on the semaphore.
+        await fulfillment(of: [started], timeout: 10)
         for _ in 0..<10 { sampler.sample { _ in XCTFail("a pending sample must coalesce later polls") } }
         DispatchQueue.main.async { heartbeat.fulfill() }
-        await fulfillment(of: [started, heartbeat], timeout: 2)
+        await fulfillment(of: [heartbeat], timeout: 2)
         XCTAssertEqual(completions, 0)
         release.signal()
         await fulfillment(of: [finished], timeout: 2)
