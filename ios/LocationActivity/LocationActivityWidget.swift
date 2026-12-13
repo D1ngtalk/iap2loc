@@ -98,7 +98,7 @@ private struct RefreshActivityContent: View {
                         .accessibilityLabel(L10n.text("刷新定位倒计时", languageCode: code))
                 }
             }
-            Text(refresh.phase.detail(languageCode: code)).font(.caption).foregroundStyle(.secondary)
+            Text(refresh.instruction(languageCode: code)).font(.caption).foregroundStyle(.secondary)
                 .lineLimit(2).minimumScaleFactor(0.85)
                 .padding(.bottom, 5)
         }

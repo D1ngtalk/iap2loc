@@ -145,6 +145,7 @@ final class AppModel: ObservableObject {
     /// Owns the virtual accessory lifecycle. The UI only ever asks it to start or stop a location.
     let statusStore = LocationStatusStore()
     private let liveActivity = LocationLiveActivityController()
+    var hasRefreshActivity: Bool { settings.liveActivities && liveActivity.hasActivity }
     lazy var locationRefresh = LocationRefreshController(model: self)
     private var refreshPrompt = RefreshPrompt()
 
@@ -602,6 +603,7 @@ final class AppModel: ObservableObject {
     func stopLocation() {
         _ = refreshPrompt.observe(eligible: false)
         accessory.stopLocation()
+        if locationRefresh.state.phase.isActive { locationRefresh.cancel() }
         updateLocationStatus()
         refreshLater()
     }

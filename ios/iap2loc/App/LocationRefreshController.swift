@@ -29,10 +29,13 @@ final class LocationRefreshController: ObservableObject {
     private var foreground = true
     private var finishedAt: Date?
     private let notifications = RefreshNotifications()
+    private var disableAlerts = DisableServicesAlerts()
 
     var presentation: LocationRefreshPresentation? {
         guard state.phase.isActive || finishedAt.map({ Date().timeIntervalSince($0) < 10 }) == true else { return nil }
-        return state.presentation
+        var result = state.presentation
+        if disableAlerts.isReminder { result?.isReminder = true }
+        return result
     }
 
     init(model: AppModel, defaults: UserDefaults = .standard) {
@@ -60,10 +63,6 @@ final class LocationRefreshController: ObservableObject {
         acquireBackgroundTime()
         startPolling()
         openSettings()
-        // Wait out the Shortcuts transition. Never replay a superseded instruction.
-        try? await Task.sleep(nanoseconds: 2_500_000_000)
-        guard !Task.isCancelled, state == next, model?.hasRunningSession == true else { return }
-        model?.refreshActivityForLocationRefresh(alert: true)
     }
 
     func cancel() {
@@ -134,13 +133,18 @@ final class LocationRefreshController: ObservableObject {
         } ?? false
         var next = state
         next.observe(servicesEnabled: servicesEnabled, airplaneEnabled: airplaneEnabled, adopted: freshAdoption, now: now)
-        if next != state { update(next, alert: next.phase != .verifying) }
+        if next != state {
+            update(next, alert: next.phase != .verifying)
+        } else if next.phase == .disableServices, servicesEnabled, !backgroundPaused,
+                  model?.hasRunningSession == true, disableAlerts.takeIfDue(at: now) {
+            model?.refreshActivityForLocationRefresh(alert: true)
+        }
     }
 
     private func update(_ next: LocationRefreshState, alert: Bool) {
+        disableAlerts.reset(for: next.phase, immediate: alert)
         state = next
         if let data = try? JSONEncoder().encode(next) { defaults.set(data, forKey: Self.storageKey) }
-        notifications.update(next)
         if !next.phase.isActive {
             finishedAt = Date()
             timer?.cancel(); timer = nil
@@ -148,6 +152,7 @@ final class LocationRefreshController: ObservableObject {
             backgroundPaused = false
         }
         model?.refreshActivityForLocationRefresh(alert: alert)
+        notifications.update(next, hasActivity: model?.hasRefreshActivity == true)
     }
 
     private func acquireBackgroundTime() {
@@ -195,7 +200,7 @@ private final class RefreshNotifications: NSObject, UNUserNotificationCenterDele
         return (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
     }
 
-    func update(_ state: LocationRefreshState) {
+    func update(_ state: LocationRefreshState, hasActivity: Bool) {
         // The system owns the already scheduled 20-second reminder. Do not cancel it
         // merely because an in-process poll also reached the deadline.
         if state.phase == .enableServices { return }
@@ -203,10 +208,10 @@ private final class RefreshNotifications: NSObject, UNUserNotificationCenterDele
         if state.phase == .countdown, let deadline = state.deadline {
             schedule(title: LocationRefreshPhase.enableServices.title(), body: LocationRefreshPhase.enableServices.detail(),
                      after: max(1, deadline.timeIntervalSinceNow))
-        } else if state.phase == .disableServices && state.attempt == 1 {
-            // The delayed Live Activity alert is primary when available.
-            schedule(title: state.phase.title(), body: state.phase.detail(), after: 4)
-        } else if state.phase == .disableServices || state.phase == .enableAirplane {
+        } else if state.phase == .disableServices {
+            // Leave room for both ActivityKit alerts before a banner can displace them.
+            schedule(title: state.phase.title(), body: state.phase.detail(), after: hasActivity ? 12 : 3)
+        } else if state.phase == .enableAirplane {
             schedule(title: state.phase.title(), body: state.phase.detail(), after: 1)
         } else if state.phase == .unavailable {
             schedule(title: state.phase.title(), body: state.phase.detail(), after: 1)

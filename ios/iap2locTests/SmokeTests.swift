@@ -5,6 +5,27 @@ import SwiftUI
 
 /// Proves the test bundle is hosted by the app and can reach its symbols.
 final class SmokeTests: XCTestCase {
+    func testDisableAlertsRepeatOnceAndExpireOnTransition() {
+        let start = Date()
+        var alerts = DisableServicesAlerts()
+        alerts.reset(for: .disableServices, immediate: false, now: start)
+        XCTAssertFalse(alerts.takeIfDue(at: start.addingTimeInterval(2)))
+        XCTAssertTrue(alerts.takeIfDue(at: start.addingTimeInterval(2.5)))
+        XCTAssertFalse(alerts.isReminder)
+        XCTAssertFalse(alerts.takeIfDue(at: start.addingTimeInterval(6)))
+        XCTAssertTrue(alerts.takeIfDue(at: start.addingTimeInterval(6.5)))
+        XCTAssertTrue(alerts.isReminder)
+        XCTAssertFalse(alerts.takeIfDue(at: start.addingTimeInterval(10)))
+        for phase in [LocationRefreshPhase.countdown, .cancelled, .idle] {
+            alerts.reset(for: .disableServices, immediate: true, now: start)
+            alerts.reset(for: phase, immediate: false, now: start)
+            XCTAssertFalse(alerts.isReminder)
+            XCTAssertFalse(alerts.takeIfDue(at: start.addingTimeInterval(4)))
+        }
+        alerts.reset(for: .disableServices, immediate: true, now: start)
+        XCTAssertFalse(alerts.takeIfDue(at: start.addingTimeInterval(30)))
+    }
+
     func testRefreshPromptWaitsAndInvalidatesOldLinks() {
         var prompt = RefreshPrompt()
         let now = Date()

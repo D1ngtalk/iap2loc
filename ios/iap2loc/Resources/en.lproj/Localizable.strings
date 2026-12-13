@@ -183,6 +183,7 @@
 "导出与清理" = "Export and Clear";
 "导出全部日志" = "Export All Logs";
 "导出失败：{0}" = "Export failed: {0}";
+"关闭定位服务后，20 秒倒计时会自动开始。" = "Turn off Location Services to start the 20-second timer.";
 "轻点刷新定位" = "Tap to refresh location";
 "导出日志" = "Export Logs";
 "导出配置" = "Export Configuration";

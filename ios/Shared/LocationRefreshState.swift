@@ -43,6 +43,38 @@ enum LocationRefreshPhase: String, Codable {
 struct LocationRefreshPresentation: Codable, Hashable {
     var phase: LocationRefreshPhase
     var deadline: Date?
+    var isReminder: Bool? = nil
+
+    func instruction(languageCode: String?) -> String {
+        if phase == .disableServices && isReminder == true {
+            return L10n.text("关闭定位服务后，20 秒倒计时会自动开始。", languageCode: languageCode)
+        }
+        return phase.detail(languageCode: languageCode)
+    }
+}
+
+/// Driven by fresh service observations, never by a detached delayed callback.
+struct DisableServicesAlerts {
+    private var due: Date?
+    private(set) var isReminder = false
+    private var firstSent = false
+
+    mutating func reset(for phase: LocationRefreshPhase, immediate: Bool, now: Date = Date()) {
+        isReminder = false
+        firstSent = immediate
+        due = phase == .disableServices ? now.addingTimeInterval(immediate ? 4 : 2.5) : nil
+    }
+
+    mutating func takeIfDue(at now: Date) -> Bool {
+        guard let due, now >= due else { return false }
+        self.due = nil
+        // Do not replay missed alerts after a long suspension.
+        guard now.timeIntervalSince(due) < 3 else { return false }
+        isReminder = firstSent
+        if !firstSent { self.due = now.addingTimeInterval(4) }
+        firstSent = true
+        return true
+    }
 }
 
 /// Pure transitions: only observed system changes advance the workflow, never assumed toggles.

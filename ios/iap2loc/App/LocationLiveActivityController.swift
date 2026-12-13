@@ -5,6 +5,10 @@ import Foundation
 @MainActor
 final class LocationLiveActivityController {
     private var storage: Any?
+    var hasActivity: Bool {
+        if #available(iOS 16.2, *) { return driver.hasActivity }
+        return false
+    }
     @available(iOS 16.2, *) private var driver: LiveActivityDriver {
         if let driver = storage as? LiveActivityDriver { return driver }
         let driver = LiveActivityDriver()
@@ -27,6 +31,7 @@ final class LocationLiveActivityController {
 @MainActor
 private final class LiveActivityDriver {
     private var activity: Activity<LocationActivityAttributes>?
+    var hasActivity: Bool { activity != nil && ActivityAuthorizationInfo().areActivitiesEnabled }
     private var pending: (LocationStatusSnapshot, Bool, Bool)?
     private var last: LocationStatusSnapshot?
     private var task: Task<Void, Never>?
