@@ -96,6 +96,12 @@ struct ConnectionSheet: View {
                 }
 
                 Section {
+                    LocationRefreshControls(model: model, controller: model.locationRefresh)
+                } header: {
+                    Text(L10n.text("刷新系统定位"))
+                }
+
+                Section {
                     if case .failed = model.locationState {
                         Button {
                             model.retryAccessory()

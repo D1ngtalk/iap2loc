@@ -29,6 +29,7 @@ struct LocationStatusSnapshot: Codable, Hashable {
     var observedAt: Date
     var validUntil: Date?
     var languageCode: String? = nil
+    var refresh: LocationRefreshPresentation? = nil
 
     /// A suspended process cannot promise continued adoption. Expire the confirmation on the
     /// lock screen even when no further app callback can execute.

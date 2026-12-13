@@ -75,6 +75,10 @@ final class LaunchSmokeTests: XCTestCase {
         next.tap()
         XCTAssertTrue(app.navigationBars["Getting Started 6/6"].waitForExistence(timeout: 5))
         XCTAssertTrue(next.label.contains("Get Started"))
+        let install = app.buttons["onboarding.addLocationShortcut"]
+        let guide = app.scrollViews.containing(.button, identifier: "onboarding.addLocationShortcut").firstMatch
+        for _ in 0..<4 where !install.isHittable { guide.swipeUp() }
+        XCTAssertTrue(install.isHittable, "the final page must offer the actual shortcut installation link")
     }
 
     func testAppLaunchAndMainDestinations() {
@@ -87,6 +91,12 @@ final class LaunchSmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["console.start"].exists)
         XCTAssertFalse(app.buttons["console.start"].isEnabled)
         app.buttons["console.status"].tap()
+        let refresh = app.buttons["connection.refresh"]
+        for _ in 0..<3 where !refresh.isHittable { app.swipeUp() }
+        XCTAssertTrue(refresh.isHittable)
+        XCTAssertFalse(refresh.isEnabled, "refreshing must not start a location session or fabricate adoption")
+        XCTAssertTrue(app.buttons["connection.refresh.installShortcut"].exists)
+        for _ in 0..<3 where !app.descendants(matching: .any)["connection.coordinatePolicy"].isHittable { app.swipeDown() }
         XCTAssertTrue(app.descendants(matching: .any)["connection.coordinatePolicy"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["connection.adoption"].exists)
         let source = app.descendants(matching: .any)["connection.adoption"].value as? String ?? ""

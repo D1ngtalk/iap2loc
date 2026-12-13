@@ -220,6 +220,15 @@ struct ControlPanel: View {
     // MARK: - Primary action
 
     @ViewBuilder private var primaryAction: some View {
+        if model.draft.mode == .path {
+            // Use the same two-line label footprint before and after starting a route.
+            primaryActionContent.labelStyle(ConsoleActionLabelStyle(titleHeight: 44))
+        } else {
+            primaryActionContent
+        }
+    }
+
+    @ViewBuilder private var primaryActionContent: some View {
         switch model.locationState {
         case .preparing:
             VStack(spacing: 4) {
@@ -259,7 +268,6 @@ struct ControlPanel: View {
                     .buttonHint(L10n.text("仅暂停路径前进，定位连接保持运行")) { model.showToast($0) }
                     stopButton
                 }
-                .labelStyle(ConsoleActionLabelStyle(titleHeight: 44))
             } else { stopButton }
 
         case .idle, .failed:

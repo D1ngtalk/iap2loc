@@ -1,9 +1,100 @@
 import XCTest
 import Combine
+import SwiftUI
 @testable import iap2loc
 
 /// Proves the test bundle is hosted by the app and can reach its symbols.
 final class SmokeTests: XCTestCase {
+    func testRefreshRequiresTwentySecondsThenFiveSecondsAndAnObservedAirplaneMode() throws {
+        let start = Date(timeIntervalSince1970: 1000)
+        var state = LocationRefreshState(); state.start()
+        state.observe(servicesEnabled: true, airplaneEnabled: nil, adopted: false, now: start)
+        XCTAssertEqual(state.phase, .disableServices)
+        state.observe(servicesEnabled: false, airplaneEnabled: nil, adopted: false, now: start)
+        XCTAssertEqual(state.deadline, start.addingTimeInterval(20))
+        state.observe(servicesEnabled: false, airplaneEnabled: nil, adopted: false, now: start.addingTimeInterval(19))
+        XCTAssertEqual(state.phase, .countdown)
+        state = try JSONDecoder().decode(LocationRefreshState.self, from: JSONEncoder().encode(state))
+        state.observe(servicesEnabled: false, airplaneEnabled: nil, adopted: false, now: start.addingTimeInterval(20))
+        XCTAssertEqual(state.phase, .enableServices)
+        state.observe(servicesEnabled: true, airplaneEnabled: nil, adopted: false, now: start.addingTimeInterval(21))
+        XCTAssertEqual(state.phase, .verifying)
+        XCTAssertEqual(state.verificationBeganAt, start.addingTimeInterval(21))
+        state.observe(servicesEnabled: true, airplaneEnabled: nil, adopted: false, now: start.addingTimeInterval(25.9))
+        XCTAssertEqual(state.phase, .verifying)
+        state.observe(servicesEnabled: true, airplaneEnabled: nil, adopted: false, now: start.addingTimeInterval(26))
+        XCTAssertEqual(state.phase, .enableAirplane)
+        for mode in [Optional<Bool>.none, .some(false)] {
+            state.observe(servicesEnabled: true, airplaneEnabled: mode, adopted: false, now: start.addingTimeInterval(30))
+            XCTAssertEqual(state.phase, .enableAirplane, "unknown is not evidence of airplane mode")
+        }
+        state.observe(servicesEnabled: true, airplaneEnabled: true, adopted: false, now: start.addingTimeInterval(31))
+        XCTAssertEqual(state.phase, .disableServices)
+        XCTAssertEqual(state.attempt, 2)
+        state.observe(servicesEnabled: false, airplaneEnabled: true, adopted: false, now: start.addingTimeInterval(32))
+        state.observe(servicesEnabled: true, airplaneEnabled: true, adopted: false, now: start.addingTimeInterval(52))
+        state.observe(servicesEnabled: true, airplaneEnabled: true, adopted: true, now: start.addingTimeInterval(53))
+        XCTAssertEqual(state.phase, .succeeded)
+        XCTAssertNil(state.deadline)
+    }
+
+    func testRefreshRestartsAnInterruptedCountdownAndAllowsCancellation() {
+        let now = Date()
+        var state = LocationRefreshState(); state.start()
+        state.observe(servicesEnabled: false, airplaneEnabled: nil, adopted: false, now: now)
+        state.observe(servicesEnabled: true, airplaneEnabled: nil, adopted: false, now: now.addingTimeInterval(10))
+        XCTAssertEqual(state.phase, .disableServices)
+        XCTAssertNil(state.deadline)
+        state.observe(servicesEnabled: false, airplaneEnabled: nil, adopted: false, now: now.addingTimeInterval(15))
+        XCTAssertEqual(state.deadline, now.addingTimeInterval(35))
+        state.cancel()
+        XCTAssertFalse(state.phase.isActive)
+        state.observe(servicesEnabled: false, airplaneEnabled: true, adopted: true, now: now.addingTimeInterval(100))
+        XCTAssertEqual(state.phase, .cancelled)
+    }
+
+    func testShortcutRunsTheNameFromTheSuppliedShareLink() throws {
+        let components = try XCTUnwrap(URLComponents(url: LocationSettingsShortcut.runURL, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(components.scheme, "shortcuts")
+        XCTAssertEqual(components.host, "run-shortcut")
+        XCTAssertEqual(components.queryItems?.first(where: { $0.name == "name" })?.value, "打开定位服务")
+        XCTAssertEqual(LocationSettingsShortcut.installURL.lastPathComponent, "6f886e91102e44a2be14061e745742e5")
+    }
+
+    @MainActor
+    func testRoutePrimaryActionHeightIsStableBeforeAndAfterStreaming() throws {
+        let driver = LayoutSessionDriver()
+        let coordinator = AccessoryCoordinator(driver: driver, unavailableReason: { nil }, startReporting: {}, stopReporting: {})
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = "iap2loc.layout." + UUID().uuidString
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { try? FileManager.default.removeItem(at: directory); defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(store: defaults); settings.liveActivities = false
+        let model = AppModel(documentsDirectory: directory, appSettings: settings, startServices: false, accessoryCoordinator: coordinator)
+        model.setMode(.path)
+        model.addRoutePoint(latitude: 31, longitude: 121)
+        model.addRoutePoint(latitude: 31.01, longitude: 121.01)
+        func height() -> CGFloat {
+            let panel = ControlPanel(model: model, size: .constant(.minimum), fullHeight: 700,
+                offsetEnabled: .constant(false), onConfig: {}, onRoute: {}, onImportGPX: {}, onFavorite: {}, onClear: {})
+            return UIHostingController(rootView: panel).sizeThatFits(in: CGSize(width: 340, height: 800)).height
+        }
+        let before = height()
+        model.startLocation()
+        coordinator.refresh(snapshots: [SessionSnapshot(id: "layout", label: "test", stage: .streaming, link: "Normal", sent: 1,
+            error: nil, hasIdentity: true, identification: .accepted, authenticationFailed: false, subscribed: true, authenticated: true)])
+        XCTAssertEqual(model.locationState, .running)
+        XCTAssertEqual(height(), before, accuracy: 1)
+        model.stopLocation()
+    }
+
+    private final class LayoutSessionDriver: AccessorySessionManaging {
+        var snapshots: [SessionSnapshot] = []
+        func open(rate: Int, completion: @escaping () -> Void) { completion() }
+        func close(completion: @escaping () -> Void) { completion() }
+    }
+
     @MainActor
     func testSlowSessionSamplingLeavesTheMainThreadResponsiveAndDoesNotQueuePolls() async {
         let started = expectation(description: "background sampling started")

@@ -145,6 +145,19 @@ final class AppModel: ObservableObject {
     /// Owns the virtual accessory lifecycle. The UI only ever asks it to start or stop a location.
     let statusStore = LocationStatusStore()
     private let liveActivity = LocationLiveActivityController()
+    lazy var locationRefresh = LocationRefreshController(model: self)
+    private var activitySnapshot: LocationStatusSnapshot {
+        var snapshot = statusStore.snapshot
+        snapshot.refresh = locationRefresh.presentation
+        return snapshot
+    }
+
+    func refreshActivityForLocationRefresh(alert: Bool) {
+        liveActivity.begin(activitySnapshot, desired: accessory.isLocationDesired,
+                           enabled: settings.liveActivities, foreground: sceneActive)
+        liveActivity.synchronize(activitySnapshot, desired: accessory.isLocationDesired,
+                                 enabled: settings.liveActivities, foreground: sceneActive, alert: alert)
+    }
     private var connectionBeganAt: Date?
     private var authenticationRejected = false
     private var wasConnected = false
@@ -414,7 +427,7 @@ final class AppModel: ObservableObject {
         settings.$liveActivities.dropFirst().receive(on: RunLoop.main).sink { [weak self] enabled in
             guard let self else { return }
             if enabled {
-                self.liveActivity.begin(self.statusStore.snapshot, desired: self.accessory.isLocationDesired,
+                self.liveActivity.begin(self.activitySnapshot, desired: self.accessory.isLocationDesired,
                                         enabled: enabled, foreground: self.sceneActive)
             }
         }.store(in: &cancellables)
@@ -521,17 +534,18 @@ final class AppModel: ObservableObject {
                          authenticationRejected: authenticationRejected, connected: connected,
                          running: locationState == .running, fix: reporter.fix, connectionBeganAt: connectionBeganAt))
         manager.target.setPathActive(shouldAdvancePath)
-        liveActivity.synchronize(statusStore.snapshot, desired: accessory.isLocationDesired,
+        liveActivity.synchronize(activitySnapshot, desired: accessory.isLocationDesired,
                                  enabled: settings.liveActivities, foreground: sceneActive)
     }
 
     func refreshLocalizedPresentation() {
-        liveActivity.synchronize(statusStore.snapshot, desired: accessory.isLocationDesired,
+        liveActivity.synchronize(activitySnapshot, desired: accessory.isLocationDesired,
                                  enabled: settings.liveActivities, foreground: sceneActive)
     }
 
     func setSceneActive(_ active: Bool) {
         sceneActive = active
+        locationRefresh.setForeground(active)
         reporter.setForegroundMonitoring(active)
         if active { identity.refresh() }
         updateLocationStatus()
@@ -568,7 +582,7 @@ final class AppModel: ObservableObject {
         accessory.startLocation(rate: draft.rate)
         locationSessionStarted = accessory.isLocationDesired
         updateLocationStatus()
-        liveActivity.begin(statusStore.snapshot, desired: accessory.isLocationDesired, enabled: settings.liveActivities, foreground: sceneActive)
+        liveActivity.begin(activitySnapshot, desired: accessory.isLocationDesired, enabled: settings.liveActivities, foreground: sceneActive)
         refreshLater()
     }
 
@@ -589,7 +603,7 @@ final class AppModel: ObservableObject {
         accessory.retryNow(rate: draft.rate)
         locationSessionStarted = accessory.isLocationDesired
         updateLocationStatus()
-        liveActivity.begin(statusStore.snapshot, desired: accessory.isLocationDesired, enabled: settings.liveActivities, foreground: sceneActive)
+        liveActivity.begin(activitySnapshot, desired: accessory.isLocationDesired, enabled: settings.liveActivities, foreground: sceneActive)
         refreshLater()
     }
 

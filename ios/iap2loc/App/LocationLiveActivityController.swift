@@ -16,10 +16,10 @@ final class LocationLiveActivityController {
         snapshot.languageCode = AppLanguageStore.shared.code
         if #available(iOS 16.2, *) { driver.begin(snapshot, desired: desired, enabled: enabled, foreground: foreground) }
     }
-    func synchronize(_ snapshot: LocationStatusSnapshot, desired: Bool, enabled: Bool, foreground: Bool) {
+    func synchronize(_ snapshot: LocationStatusSnapshot, desired: Bool, enabled: Bool, foreground: Bool, alert: Bool = false) {
         var snapshot = snapshot
         snapshot.languageCode = AppLanguageStore.shared.code
-        if #available(iOS 16.2, *) { driver.synchronize(snapshot, desired: desired, enabled: enabled, foreground: foreground) }
+        if #available(iOS 16.2, *) { driver.synchronize(snapshot, desired: desired, enabled: enabled, foreground: foreground, alert: alert) }
     }
 }
 
@@ -27,7 +27,7 @@ final class LocationLiveActivityController {
 @MainActor
 private final class LiveActivityDriver {
     private var activity: Activity<LocationActivityAttributes>?
-    private var pending: (LocationStatusSnapshot, Bool)?
+    private var pending: (LocationStatusSnapshot, Bool, Bool)?
     private var last: LocationStatusSnapshot?
     private var task: Task<Void, Never>?
     private var stateTask: Task<Void, Never>?
@@ -66,17 +66,17 @@ private final class LiveActivityDriver {
         synchronize(snapshot, desired: desired, enabled: enabled, foreground: foreground)
     }
 
-    func synchronize(_ snapshot: LocationStatusSnapshot, desired: Bool, enabled: Bool, foreground: Bool) {
+    func synchronize(_ snapshot: LocationStatusSnapshot, desired: Bool, enabled: Bool, foreground: Bool, alert: Bool = false) {
         guard activity != nil else { return }
         let end = !desired || !enabled || !ActivityAuthorizationInfo().areActivitiesEnabled
-        guard end || snapshot != last else { return }
+        guard end || snapshot != last || alert else { return }
         last = snapshot
-        pending = (snapshot, end)
+        pending = (snapshot, end, alert || pending?.2 == true)
         guard task == nil else { return }
         // Serialize writes; a slow update may never overwrite a newer disconnect/stop result.
         task = Task { [weak self] in
             guard let self else { return }
-            while let (snapshot, end) = self.pending {
+            while let (snapshot, end, alert) = self.pending {
                 self.pending = nil
                 guard let activity = self.activity else { continue }
                 let content = ActivityContent(state: snapshot, staleDate: snapshot.validUntil)
@@ -85,7 +85,11 @@ private final class LiveActivityDriver {
                     self.last = nil
                     await activity.end(content, dismissalPolicy: .after(Date().addingTimeInterval(10)))
                 } else {
-                    await activity.update(content)
+                    let configuration: AlertConfiguration? = alert && snapshot.refresh != nil ? AlertConfiguration(
+                        title: "iap2loc",
+                        body: LocalizedStringResource(stringLiteral: snapshot.refresh!.phase.title(languageCode: snapshot.languageCode)),
+                        sound: .default) : nil
+                    await activity.update(content, alertConfiguration: configuration)
                 }
             }
             self.task = nil

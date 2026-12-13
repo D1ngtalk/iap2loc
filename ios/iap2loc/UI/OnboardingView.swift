@@ -155,7 +155,15 @@ struct OnboardingView: View {
         pageScaffold(title: L10n.text("让 iPhone 采信定位"), subtitle: L10n.text("导入有效身份后，选择目标并点击「启动定位」，再确认左上角的定位状态。")) {
             step(1, L10n.text("允许访问定位"), L10n.text("点击「开始使用」后允许定位访问，以查看系统位置并确认定位结果。"))
             step(2, L10n.text("选择目标并启动"), L10n.text("配件会自动连接。点击定位状态可查看连接详情；地图上的系统蓝点用于对照定位。"))
-            step(3, L10n.text("如果系统仍显示原位置"), L10n.text("可尝试关闭 Wi-Fi、蜂窝数据和定位服务，等待约十秒，再只打开定位服务并查看系统地图。定位稳定后恢复网络；仍未更新时可重启 iPhone 后再试。"))
+            step(3, L10n.text("如果系统仍显示原位置"), L10n.text("在定位状态页点击“刷新定位”，按提醒关闭定位服务 20 秒后重新开启；若仍未生效，再开启飞行模式重试。"))
+            Button(action: LocationSettingsShortcut.install) {
+                Label(L10n.text("添加快捷方式"), systemImage: "plus.app")
+                    .frame(maxWidth: .infinity, minHeight: 32)
+            }
+            .buttonStyle(.bordered).controlSize(.large).tint(AppTheme.accent)
+            .accessibilityIdentifier("onboarding.addLocationShortcut")
+            Text(L10n.text("添加“打开定位服务”快捷指令后，可从定位状态页快速打开系统定位服务设置。请保留快捷指令原名。"))
+                .font(.footnote).foregroundStyle(AppTheme.secondary)
         }
     }
 
