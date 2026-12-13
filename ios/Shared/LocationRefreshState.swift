@@ -34,7 +34,7 @@ enum LocationRefreshPhase: String, Codable {
         case .enableAirplane: return L10n.text("本次尚未生效。请手动开启飞行模式，检测到后将再次提示关闭定位服务。", languageCode: languageCode)
         case .succeeded: return L10n.text("系统已回报重新开启后产生的有效配件定位。", languageCode: languageCode)
         case .failed: return L10n.text("再次尝试仍未生效，请检查配件身份和连接日志。", languageCode: languageCode)
-        case .unavailable: return L10n.text("请手动开启飞行模式后，返回应用再次点击“刷新定位”。", languageCode: languageCode)
+        case .unavailable: return L10n.text("请手动开启飞行模式后，返回应用再次点击“刷新定位缓存”。", languageCode: languageCode)
         default: return ""
         }
     }

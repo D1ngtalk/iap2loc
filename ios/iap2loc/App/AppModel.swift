@@ -27,6 +27,7 @@ struct SessionSnapshot: Identifiable, Equatable {
     var stage: SessionStage
     var link: String
     var sent: Int
+    var sentPosition: LocationSession.SentPosition?
     var error: String?
     var hasIdentity: Bool
     var identification: IdentificationState?
@@ -55,6 +56,7 @@ struct SessionSnapshot: Identifiable, Equatable {
                   sent: session.sent, error: session.lastError, hasIdentity: session.hasIdentity,
                   identification: session.identification, authenticationFailed: session.authenticationFailed,
                   subscribed: session.subscribed, authenticated: session.authenticated)
+        sentPosition = session.sentPosition
     }
 }
 
@@ -181,8 +183,8 @@ final class AppModel: ObservableObject {
                                        arrival: pathArrivalText,
                                        speedKmh: pathMovementPaused ? 0 : Int((target.resolvedPathSpeedMps * 3.6).rounded()),
                                        paused: pathMovementPaused, session: activitySession)
-            } else {
-                snapshot.coordinates = String(format: "%.6f, %.6f", targetPoint.latitude, targetPoint.longitude)
+            } else if let point = sentPoint {
+                snapshot.coordinates = String(format: "%.6f, %.6f", point.latitude, point.longitude)
             }
         }
         return snapshot
@@ -324,19 +326,25 @@ final class AppModel: ObservableObject {
 
     var accessoryDiagnostic: String? { accessory.diagnostic }
 
-    /// The target as the accessory streams it.
+    /// Static point or route origin, independent of playback.
     var targetPoint: GeoPoint {
         GeoPoint(target.resolvedLatitude, target.resolvedLongitude)
     }
 
-    /// The target drawn on Apple Maps: same place, expressed in the map's datum.
-    var targetOnMap: CLLocationCoordinate2D {
-        mapDatum.map(targetPoint)
+    @Published private(set) var sentPoint: GeoPoint?
+    private var sentDistance: Double? {
+        guard let sentPoint, let fix = reporter.fix else { return nil }
+        return Geo.distance(sentPoint, fix.point)
     }
 
     /// Compare target and unmodified system observation in the same WGS-84 coordinate space.
     var distanceToDevice: Double? {
-        guard targetSelected, let fix = reportedLocation else { return nil }
+        guard targetSelected else { return nil }
+        if accessory.isLocationDesired {
+            guard reporter.fix?.isFresh(at: Date()) == true else { return nil }
+            return sentDistance
+        }
+        guard let fix = reportedLocation else { return nil }
         return Geo.distance(targetPoint, fix.point)
     }
 
@@ -573,9 +581,12 @@ final class AppModel: ObservableObject {
         wasConnected = connected
         if case .failed = accessory.location, case .failed = accessory.link,
            sessions.contains(where: { $0.authenticationFailed }) { authenticationRejected = true }
+        let written = connected ? sessions.first?.sentPosition?.point : nil
+        if written != sentPoint { sentPoint = written }
         statusStore.update(LocationStatusInput(credentialsValid: identity.hasValidCredentials(),
                          authenticationRejected: authenticationRejected, connected: connected,
-                         running: locationState == .running, fix: reporter.fix, connectionBeganAt: connectionBeganAt))
+                         running: locationState == .running, fix: reporter.fix, connectionBeganAt: connectionBeganAt,
+                         distanceMeters: sentDistance))
         manager.target.setPathActive(shouldAdvancePath)
         liveActivity.synchronize(activitySnapshot, desired: accessory.isLocationDesired,
                                  enabled: settings.liveActivities, foreground: sceneActive)

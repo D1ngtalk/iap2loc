@@ -21,7 +21,8 @@ enum Nmea {
         accuracyMeters: Double?,
         quality: Int,
         satellites: Int,
-        utc: Date
+        utc: Date,
+        encodedPoint: ((GeoPoint) -> Void)? = nil
     ) -> String {
         precondition(latitude.isFinite && latitude >= -90 && latitude <= 90, "latitude must be within -90..90")
         precondition(longitude.isFinite && longitude >= -180 && longitude <= 180, "longitude must be within -180..180")
@@ -33,8 +34,9 @@ enum Nmea {
         let time = String(format: "%02d%02d%02d.00", hour, minute, second)
         let date = String(format: "%02d%02d%02d", parts.day ?? 1, parts.month ?? 1, (parts.year ?? 2000) % 100)
 
-        let (latitudeText, latitudeHemisphere) = coordinate(latitude, latitude: true)
-        let (longitudeText, longitudeHemisphere) = coordinate(longitude, latitude: false)
+        let (latitudeText, latitudeHemisphere, lat) = coordinate(latitude, latitude: true)
+        let (longitudeText, longitudeHemisphere, lon) = coordinate(longitude, latitude: false)
+        encodedPoint?(GeoPoint(lat, lon))
 
         let hdop: Double
         if let accuracyMeters, accuracyMeters.isFinite, accuracyMeters > 0 {
@@ -75,7 +77,7 @@ enum Nmea {
         payload += "$" + body + "*" + checksum(body) + "\r\n"
     }
 
-    private static func coordinate(_ value: Double, latitude: Bool) -> (String, String) {
+    private static func coordinate(_ value: Double, latitude: Bool) -> (String, String, Double) {
         let absolute = abs(value)
         var degrees = Int(absolute)
         var minutes = (absolute - Double(degrees)) * 60.0
@@ -94,7 +96,8 @@ enum Nmea {
             hemisphere = value >= 0 ? "E" : "W"
         }
 
-        return (degreeText + minuteText, hemisphere)
+        let encoded = Double(degrees) + (Double(minuteText) ?? minutes) / 60
+        return (degreeText + minuteText, hemisphere, value < 0 ? -encoded : encoded)
     }
 
     private static func checksum(_ body: String) -> String {

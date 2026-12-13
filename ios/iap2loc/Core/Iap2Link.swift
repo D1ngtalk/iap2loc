@@ -58,6 +58,7 @@ final class Iap2Link {
     }
 
     private struct Queued {
+        var onWritten: (() -> Void)?
         var session: Int
         var data: Bytes
     }
@@ -145,8 +146,8 @@ final class Iap2Link {
         send(messageId, parameters: parameters)
     }
 
-    func send(_ messageId: Int, parameters: [Bytes]) {
-        sendRaw(Csm.encode(messageId, parameters: parameters), session: Iap2Link.sessionControl)
+    func send(_ messageId: Int, parameters: [Bytes], onWritten: (() -> Void)? = nil) {
+        sendRaw(Csm.encode(messageId, parameters: parameters), session: Iap2Link.sessionControl, onWritten: onWritten)
     }
 
     /// Best-effort variant used while tearing an accessory down: one attempt, no queuing, no waiting.
@@ -172,7 +173,7 @@ final class Iap2Link {
         }
     }
 
-    func sendRaw(_ data: Bytes, session: Int) {
+    func sendRaw(_ data: Bytes, session: Int, onWritten: (() -> Void)? = nil) {
         gate.lock()
         defer { gate.unlock() }
         guard state != .dead else {
@@ -180,7 +181,7 @@ final class Iap2Link {
             return
         }
         do {
-            try sendRawLocked(data, session: session)
+            try sendRawLocked(data, session: session, onWritten: onWritten)
         } catch {
             failLocked("transport write failed: \(error.localizedDescription)")
         }
@@ -215,12 +216,14 @@ final class Iap2Link {
 
     // MARK: - Sending
 
-    private func sendRawLocked(_ data: Bytes, session: Int) throws {
+    private func sendRawLocked(_ data: Bytes, session: Int, onWritten: (() -> Void)? = nil) throws {
         let chunkSize = max(64, maxLength - 10)
         var offset = 0
         while offset < data.count {
             let size = min(chunkSize, data.count - offset)
-            queue.append(Queued(session: session, data: Array(data[offset..<(offset + size)])))
+            // Only the final fragment completes a frame. Retries must not rewind the reported position.
+            queue.append(Queued(onWritten: offset + size == data.count ? onWritten : nil,
+                                session: session, data: Array(data[offset..<(offset + size)])))
             offset += size
         }
         try flush()
@@ -232,6 +235,7 @@ final class Iap2Link {
             let item = queue.removeFirst()
             sequence = (sequence + 1) & 0xFF
             try writePacket(Iap2Link.controlAck, sequence, acknowledge, item.session, item.data)
+            item.onWritten?()
             pending.append(Pending(sequence: sequence, session: item.session, data: item.data,
                                    sentAt: Monotonic.millis(), retries: 0))
         }

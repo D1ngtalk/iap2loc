@@ -256,7 +256,8 @@ struct ConsoleView: View {
             VStack(spacing: 10) {
                 searchBar
                 HStack(spacing: 8) {
-                    if !canRefresh { statusCapsule; Spacer(minLength: 8) }
+                    statusCapsule
+                    Spacer(minLength: 8)
                     if model.draft.mode == .path {
                         Group {
                         circleButton(drawing ? "checkmark" : "pencil.tip", label: drawing ? L10n.text("结束手绘") : L10n.text("手绘路径"), identifier: "console.route.draw") {
@@ -273,7 +274,6 @@ struct ConsoleView: View {
                         }
 
                     }
-                    if canRefresh { Spacer(minLength: 0); statusCapsule }
                 }
             }
         }

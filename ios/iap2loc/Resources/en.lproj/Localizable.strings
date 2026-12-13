@@ -155,7 +155,7 @@
 "定位坐标诊断" = "Coordinate Diagnostics";
 "定位是否生效取决于系统融合策略，本项目不保证绕过任何检测。" = "Location adoption depends on the system's location fusion policy. This project does not guarantee bypassing any detection.";
 "定位权限已关闭，请在系统设置中允许 iap2loc 使用定位" = "Location permission is off. Allow iap2loc to use location in system Settings";
-"定位正在运行，系统已回报本次连接产生的有效配件定位。" = "Location is running, and the system has reported a valid accessory location from this connection.";
+"系统已采纳本次配件定位，且与实际发送坐标的距离不超过 5 米。" = "The system reports a valid accessory location within 5 m of the transmitted coordinates.";
 "定位状态" = "Location Status";
 "定位状态：{0}" = "Location status: {0}";
 "定位箭头轻点只回中，双击才将当前位置选为目标；地图按钮可切换地图样式。" = "Tap the location arrow to center the map; double-tap to select your current location. Use the map button to change styles.";
@@ -467,7 +467,6 @@
 "路径回放" = "Route Playback";
 "路径已闭合" = "Route closed";
 "路径循环" = "Loop Route";
-"路径模式下，实际发送坐标为起点；逐帧发送位置请核对协议日志。" = "In Route mode, actual sent coordinates show the starting point. See protocol logs for each transmitted frame.";
 "路径点" = "Points";
 "路径点不足或已达上限" = "Not enough route points, or the limit has been reached";
 "路径目标" = "Route Target";
@@ -511,8 +510,7 @@
 "速度抖动幅度" = "Speed Jitter Amount";
 "配件" = "Accessory";
 "配件会自动连接。点击定位状态可查看连接详情；地图上的系统蓝点用于对照定位。" = "The accessory connects automatically. Tap the status for connection details; compare the system blue dot on the map.";
-"配件已连接并运行，且有效系统定位来自配件时显示「已生效」。" = "Effective means the accessory is connected and running, and the system reports a valid accessory location.";
-"配件已连接，但系统尚未回报有效的配件定位，或定位数据已过期。" = "The accessory is connected, but the system has not reported a valid accessory location, or the data has expired.";
+"配件已连接，但尚未收到有效的配件定位，或与实际发送坐标相距超过 5 米。" = "The accessory is connected, but a valid accessory fix is missing or more than 5 m from the transmitted coordinates.";
 "配件已连接，等待系统订阅定位数据" = "Accessory connected; waiting for system location subscription";
 "配件身份" = "Accessory Identity";
 "配件身份 {0}，蓝牙地址 {1}" = "Accessory identity {0}, Bluetooth address {1}";
@@ -577,7 +575,7 @@
 "画中画不可用，请返回应用查看刷新步骤。" = "Picture in Picture is unavailable. Return to the app to follow the refresh steps.";
 "画中画启动失败，请重试或手动打开定位服务设置。" = "Picture in Picture failed. Retry or open Location Services manually.";
 "不使用画中画，直接打开设置" = "Open Settings Without Picture in Picture";
-"刷新定位" = "Refresh Location";
+"刷新定位缓存" = "Refresh Location Cache";
 "请关闭定位服务" = "Turn Off Location Services";
 "保持定位服务关闭" = "Keep location off";
 "请重新开启定位服务" = "Turn Location Services Back On";
@@ -605,8 +603,9 @@
 "刷新系统定位" = "Refresh System Location";
 "取消刷新" = "Cancel Refresh";
 "无法检测飞行模式" = "Airplane Mode Detection Unavailable";
-"请手动开启飞行模式后，返回应用再次点击“刷新定位”。" = "Enable Airplane Mode manually, then return to the app and tap Refresh Location again.";
-"在定位状态页点击“刷新定位”，按提醒关闭定位服务 20 秒后重新开启；若仍未生效，再开启飞行模式重试。" = "Tap Refresh Location in Location Status. Follow the prompts to turn Location Services off for 20 seconds, then back on. If it still does not take effect, retry with Airplane Mode enabled.";
+"请手动开启飞行模式后，返回应用再次点击“刷新定位缓存”。" = "Enable Airplane Mode manually, then return to the app and tap Refresh Location Cache again.";
+"在定位状态页点击“刷新定位缓存”，按提醒关闭定位服务 20 秒后重新开启；若仍未生效，再开启飞行模式重试。" = "Tap Refresh Location Cache in Location Status. Follow the prompts to turn Location Services off for 20 seconds, then back on. If it still does not take effect, retry with Airplane Mode enabled.";
 "未生效 · 长按刷新" = "Inactive · Hold to refresh";
-"需要刷新定位" = "Location refresh needed";
 "正在刷新定位" = "Refreshing location";
+"刷新定位" = "Refresh Location";
+"需要刷新定位" = "Location refresh needed";

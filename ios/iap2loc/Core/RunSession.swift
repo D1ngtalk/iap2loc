@@ -61,6 +61,7 @@ final class RunSession {
     var linkState: String { locked { link?.linkState.rawValue ?? "Idle" } }
     var authenticated: Bool { locked { location?.authenticated ?? false } }
     var subscribed: Bool { locked { location?.isSubscribed ?? false } }
+    var sentPosition: LocationSession.SentPosition? { locked { location?.sentPosition } }
     var sent: Int { locked { location?.messagesPushed ?? 0 } }
     var lastError: String? { locked { error } }
     var identification: IdentificationState? { locked { location?.identification } }

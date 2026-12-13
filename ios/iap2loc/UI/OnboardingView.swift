@@ -155,7 +155,7 @@ struct OnboardingView: View {
         pageScaffold(title: L10n.text("让 iPhone 采信定位"), subtitle: L10n.text("导入有效身份后，选择目标并点击「启动定位」，再确认左上角的定位状态。")) {
             step(1, L10n.text("允许访问定位"), L10n.text("点击「开始使用」后允许定位访问，以查看系统位置并确认定位结果。"))
             step(2, L10n.text("选择目标并启动"), L10n.text("配件会自动连接。点击定位状态可查看连接详情；地图上的系统蓝点用于对照定位。"))
-            step(3, L10n.text("如果系统仍显示原位置"), L10n.text("在定位状态页点击“刷新定位”，按提醒关闭定位服务 20 秒后重新开启；若仍未生效，再开启飞行模式重试。"))
+            step(3, L10n.text("如果系统仍显示原位置"), L10n.text("在定位状态页点击“刷新定位缓存”，按提醒关闭定位服务 20 秒后重新开启；若仍未生效，再开启飞行模式重试。"))
             Button(action: LocationSettingsShortcut.install) {
                 Label(L10n.text("添加快捷方式"), systemImage: "plus.app")
                     .frame(maxWidth: .infinity, minHeight: 32)
@@ -171,8 +171,8 @@ struct OnboardingView: View {
         switch status {
         case .stopped: return L10n.text("身份有效，但尚未启动定位，或配件连接已结束。")
         case .unauthenticated: return L10n.text("尚未导入有效身份，或配件认证未通过；请检查私钥与证书。")
-        case .ineffective: return L10n.text("配件已连接，但系统尚未回报有效的配件定位，或定位数据已过期。")
-        case .effective: return L10n.text("定位正在运行，系统已回报本次连接产生的有效配件定位。")
+        case .ineffective: return L10n.text("配件已连接，但尚未收到有效的配件定位，或与实际发送坐标相距超过 5 米。")
+        case .effective: return L10n.text("系统已采纳本次配件定位，且与实际发送坐标的距离不超过 5 米。")
         }
     }
 

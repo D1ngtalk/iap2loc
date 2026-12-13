@@ -1,5 +1,6 @@
 import ActivityKit
 import CoreMedia
+import CoreLocation
 import XCTest
 import Combine
 import SwiftUI
@@ -77,6 +78,31 @@ final class SmokeTests: XCTestCase {
             XCTAssertTrue(frame.isValid)
             XCTAssertEqual(frame.numSamples, 1)
         }
+    }
+
+    func testAdoptionRequiresWrittenPointWithinFiveMeters() throws {
+        let now = Date()
+        let fix = try XCTUnwrap(ReportedLocation(coordinate: CLLocationCoordinate2D(latitude: 31, longitude: 121),
+            accuracy: 10, timestamp: now, producedByAccessory: true, simulatedBySoftware: false, now: now))
+        var input = LocationStatusInput(credentialsValid: true, authenticationRejected: false, connected: true,
+                                        running: true, fix: fix, connectionBeganAt: now, distanceMeters: nil)
+        XCTAssertEqual(input.resolve(at: now).status, .ineffective)
+        input.distanceMeters = 5
+        XCTAssertEqual(input.resolve(at: now).status, .effective)
+        input.distanceMeters = 5.001
+        XCTAssertEqual(input.resolve(at: now).status, .ineffective)
+        input.distanceMeters = .nan
+        XCTAssertEqual(input.resolve(at: now).status, .ineffective)
+    }
+
+    func testSentPointUsesEncodedMinutes() throws {
+        var sent: GeoPoint?
+        _ = Nmea.encode(latitude: -26.23869000, longitude: 119.47155600, altitudeMeters: nil,
+                        bearingDegrees: nil, speedMetersPerSecond: nil, accuracyMeters: 5,
+                        quality: 1, satellites: 8, utc: Date(), encodedPoint: { sent = $0 })
+        let point = try XCTUnwrap(sent)
+        XCTAssertEqual(point.latitude, -26.23869, accuracy: 1e-9)
+        XCTAssertEqual(point.longitude, 119.4715566667, accuracy: 1e-9)
     }
 
     func testRouteActivityRoundTrip() throws {
@@ -164,8 +190,19 @@ final class SmokeTests: XCTestCase {
         }
         let before = height()
         model.startLocation()
-        coordinator.refresh(snapshots: [SessionSnapshot(id: "layout", label: "test", stage: .streaming, link: "Normal", sent: 1,
-            error: nil, hasIdentity: true, identification: .accepted, authenticationFailed: false, subscribed: true, authenticated: true)])
+        var session = SessionSnapshot(id: "layout", label: "test", stage: .streaming, link: "Normal", sent: 1,
+            error: nil, hasIdentity: true, identification: .accepted, authenticationFailed: false, subscribed: true, authenticated: true)
+        let position = LocationSession.SentPosition()
+        session.sentPosition = position
+        model.sessions = [session]
+        coordinator.refresh(snapshots: [session])
+        model.setSceneActive(true)
+        XCTAssertNil(model.sentPoint)
+        let moved = GeoPoint(31.005, 121.005)
+        position.record(moved)
+        model.setSceneActive(false)
+        XCTAssertEqual(model.sentPoint, moved)
+        XCTAssertNotEqual(model.sentPoint, model.route.first?.point)
         XCTAssertEqual(model.locationState, .running)
         XCTAssertEqual(height(), before, accuracy: 1)
         model.stopLocation()

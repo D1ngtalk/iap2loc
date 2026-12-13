@@ -59,6 +59,24 @@ final class LocationSession {
         return subscribed
     }
 
+    // Share only the last complete write with the main actor, never the link lock.
+    final class SentPosition: Equatable {
+        static func == (lhs: SentPosition, rhs: SentPosition) -> Bool { lhs === rhs }
+        private let lock = NSLock()
+        private var value: GeoPoint?
+        var point: GeoPoint? {
+            lock.lock()
+            defer { lock.unlock() }
+            return value
+        }
+        func record(_ point: GeoPoint) {
+            lock.lock()
+            value = point
+            lock.unlock()
+        }
+    }
+    let sentPosition = SentPosition()
+
     var messagesPushed: Int {
         stateGate.lock()
         defer { stateGate.unlock() }
@@ -242,6 +260,7 @@ final class LocationSession {
 
         let fix = target.next()
         let motion = motionFor(fix)
+        var encodedPoint: GeoPoint?
         let nmea = Nmea.encode(
             latitude: fix.latitude,
             longitude: fix.longitude,
@@ -251,7 +270,7 @@ final class LocationSession {
             accuracyMeters: fix.accuracyMeters,
             quality: fix.quality,
             satellites: fix.satellites,
-            utc: clock()
+            utc: clock(), encodedPoint: { encodedPoint = $0 }
         )
 
         let now = Monotonic.millis()
@@ -271,7 +290,9 @@ final class LocationSession {
 
         guard !parameters.isEmpty else { return }
 
-        link.send(0xFFFB, parameters: parameters)
+        link.send(0xFFFB, parameters: parameters) { [sentPosition, encodedPoint] in
+            if let encodedPoint { sentPosition.record(encodedPoint) }
+        }
 
         stateGate.lock()
         for id in sent { lastSent[id] = now }

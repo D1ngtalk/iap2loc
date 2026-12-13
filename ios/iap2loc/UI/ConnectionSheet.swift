@@ -49,8 +49,6 @@ struct ConnectionSheet: View {
                     LocationRefreshControls(model: model, controller: model.locationRefresh)
                 } header: {
                     Text(L10n.text("定位状态"))
-                } footer: {
-                    Text(L10n.text("配件已连接并运行，且有效系统定位来自配件时显示「已生效」。"))
                 }
 
                 Section {
@@ -225,12 +223,13 @@ private struct CoordinateDiagnostics: View {
     }
 
     private var report: String {
+        let mapped = model.sentPoint.map { model.mapDatum.map($0) }
         var lines = [L10n.text("iap2loc \(AppModel.version) 定位坐标诊断"),
                      L10n.text("模式：\(model.target.mode.rawValue)"),
                      L10n.text("地图坐标：") + model.mapDatum.policyDescription,
-                     L10n.text("发送位置地图坐标：") + coordinate(GeoPoint(model.targetOnMap.latitude, model.targetOnMap.longitude)),
+                     L10n.text("发送位置地图坐标：") + (mapped.map { coordinate(GeoPoint($0.latitude, $0.longitude)) } ?? "—"),
                      L10n.text("选点：") + coordinate(GeoPoint(model.target.latitude, model.target.longitude)),
-                     L10n.text("实际发送坐标：") + coordinate(model.targetPoint),
+                     L10n.text("实际发送坐标：") + (model.sentPoint.map(coordinate) ?? "—"),
                      L10n.text("随机偏移半径：\(model.target.jitterMeters) m"),
                      L10n.text("随机精度：\(model.target.jitterAccuracy)"),
                      "Core Location：\n" + observation(model.reporter.fix),
@@ -238,9 +237,9 @@ private struct CoordinateDiagnostics: View {
         if let point = model.mapLocationObservation?.markerPoint {
             lines.append(L10n.text("蓝点屏幕位置反算：") + coordinate(point))
         }
-        if let fix = model.mapLocationObservation?.fix {
-            lines.append(L10n.text("地图蓝点原始坐标距实际发送坐标：\(Geo.distance(model.targetPoint, fix.point)) m"))
-            lines.append(L10n.text("地图蓝点换算后距实际发送坐标：\(Geo.distance(model.targetPoint, model.mapDatum.wgs(fromMap: fix.coordinate))) m"))
+        if let fix = model.mapLocationObservation?.fix, let sentPoint = model.sentPoint {
+            lines.append(L10n.text("地图蓝点原始坐标距实际发送坐标：\(Geo.distance(sentPoint, fix.point)) m"))
+            lines.append(L10n.text("地图蓝点换算后距实际发送坐标：\(Geo.distance(sentPoint, model.mapDatum.wgs(fromMap: fix.coordinate))) m"))
         }
         return lines.joined(separator: "\n\n")
     }
@@ -249,13 +248,10 @@ private struct CoordinateDiagnostics: View {
         List {
             Section(L10n.text("目标")) {
                 coordinateRow(L10n.text("选点坐标"), value: coordinate(GeoPoint(model.target.latitude, model.target.longitude)))
-                coordinateRow(L10n.text("实际发送坐标"), value: coordinate(model.targetPoint))
+                coordinateRow(L10n.text("实际发送坐标"), value: model.sentPoint.map(coordinate) ?? "—")
                 LabeledContent(L10n.text("随机偏移半径"), value: "\(model.target.jitterMeters) m")
                 LabeledContent(L10n.text("随机精度"), value: model.target.jitterAccuracy ? L10n.text("开启") : L10n.text("关闭"))
-                if model.target.mode == .path {
-                    Text(L10n.text("路径模式下，实际发送坐标为起点；逐帧发送位置请核对协议日志。"))
-                        .font(.footnote).foregroundStyle(AppTheme.secondary)
-                }
+
             }
             Section(L10n.text("系统回报 · Core Location")) {
                 Text(observation(model.reporter.fix))
@@ -264,9 +260,9 @@ private struct CoordinateDiagnostics: View {
             Section(L10n.text("地图蓝点 · MapKit")) {
                 Text(observation(model.mapLocationObservation?.fix))
                     .font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
-                if let fix = model.mapLocationObservation?.fix {
-                    LabeledContent(L10n.text("蓝点原始坐标距目标"), value: Geo.distance(model.targetPoint, fix.point).distanceText)
-                    LabeledContent(L10n.text("蓝点换算后距目标"), value: Geo.distance(model.targetPoint,
+                if let fix = model.mapLocationObservation?.fix, let sentPoint = model.sentPoint {
+                    LabeledContent(L10n.text("蓝点原始坐标距目标"), value: Geo.distance(sentPoint, fix.point).distanceText)
+                    LabeledContent(L10n.text("蓝点换算后距目标"), value: Geo.distance(sentPoint,
                         model.mapDatum.wgs(fromMap: fix.coordinate)).distanceText)
                 }
                 if let point = model.mapLocationObservation?.markerPoint {
