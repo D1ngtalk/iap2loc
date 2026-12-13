@@ -40,55 +40,12 @@ enum LocationRefreshPhase: String, Codable {
     }
 }
 
-struct LocationRefreshPresentation: Codable, Hashable {
-    var phase: LocationRefreshPhase
-    var deadline: Date?
-    var isReminder: Bool? = nil
-
-    func instruction(languageCode: String?) -> String {
-        if phase == .disableServices && isReminder == true {
-            return L10n.text("关闭定位服务后，20 秒倒计时会自动开始。", languageCode: languageCode)
-        }
-        return phase.detail(languageCode: languageCode)
-    }
-}
-
-/// Driven by fresh service observations, never by a detached delayed callback.
-struct DisableServicesAlerts {
-    private var due: Date?
-    private(set) var isReminder = false
-    private var firstSent = false
-
-    mutating func reset(for phase: LocationRefreshPhase, immediate: Bool, now: Date = Date()) {
-        isReminder = false
-        firstSent = immediate
-        due = phase == .disableServices ? now.addingTimeInterval(immediate ? 4 : 2.5) : nil
-    }
-
-    mutating func takeIfDue(at now: Date, previewEnded: Bool? = nil) -> Bool {
-        guard let due, now >= due else { return false }
-        self.due = nil
-        // Do not replay missed alerts after a long suspension.
-        guard now.timeIntervalSince(due) < 3 else { return false }
-        // A successful transient request replaces the repeat sequence.
-        if let previewEnded { return previewEnded }
-        isReminder = firstSent
-        if !firstSent { self.due = now.addingTimeInterval(4) }
-        firstSent = true
-        return true
-    }
-}
-
 /// Pure transitions: only observed system changes advance the workflow, never assumed toggles.
 struct LocationRefreshState: Codable, Equatable {
     var phase: LocationRefreshPhase = .idle
     var deadline: Date?
     var verificationBeganAt: Date?
     var attempt = 0
-
-    var presentation: LocationRefreshPresentation? {
-        phase == .idle || phase == .cancelled ? nil : .init(phase: phase, deadline: deadline)
-    }
 
     mutating func start() {
         self = LocationRefreshState(phase: .disableServices, attempt: 1)

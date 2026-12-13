@@ -1,3 +1,4 @@
+import CoreMedia
 import XCTest
 import Combine
 import SwiftUI
@@ -5,36 +6,28 @@ import SwiftUI
 
 /// Proves the test bundle is hosted by the app and can reach its symbols.
 final class SmokeTests: XCTestCase {
-    func testTransientPreviewSuppressesConflictingAlerts() {
-        XCTAssertFalse(RefreshExperiment.localNotifications)
+    @MainActor
+    func testRefreshVideoAndStatusSeparation() throws {
+        let snapshot = LocationStatusSnapshot(status: .ineffective, observedAt: Date(), validUntil: nil)
+        XCTAssertEqual(snapshot.activityURL?.host, "console")
+        var preview = snapshot
+        preview.refreshURL = URL(string: "iap2loc://refresh/test")
+        XCTAssertEqual(preview.activityURL?.host, "refresh")
+        XCTAssertNil(snapshot.refreshURL)
+        var state = LocationRefreshState()
         let now = Date()
-        for ended in [true, false] {
-            var alerts = DisableServicesAlerts()
-            alerts.reset(for: .disableServices, immediate: false, now: now)
-            XCTAssertEqual(alerts.takeIfDue(at: now.addingTimeInterval(2.5), previewEnded: ended), ended)
-            XCTAssertFalse(alerts.takeIfDue(at: now.addingTimeInterval(6.5), previewEnded: true))
+        state.start()
+        state.observe(servicesEnabled: false, airplaneEnabled: nil, adopted: false, now: now)
+        XCTAssertEqual(RefreshVideo.remaining(state, now: now), 20)
+        XCTAssertEqual(RefreshVideo.remaining(state, now: now.addingTimeInterval(19.5)), 1)
+        XCTAssertEqual(RefreshVideo.remaining(state, now: now.addingTimeInterval(21)), 0)
+        for width in [320, 375, 402, 440] {
+            let size = RefreshVideo.canvas(width: CGFloat(width))
+            XCTAssertEqual(size.width, CGFloat(width - 24))
+            let frame = try XCTUnwrap(RefreshVideo.frame(state, size: size, now: now))
+            XCTAssertTrue(frame.isValid)
+            XCTAssertEqual(frame.numSamples, 1)
         }
-    }
-
-    func testDisableAlertsRepeatOnceAndExpireOnTransition() {
-        let start = Date()
-        var alerts = DisableServicesAlerts()
-        alerts.reset(for: .disableServices, immediate: false, now: start)
-        XCTAssertFalse(alerts.takeIfDue(at: start.addingTimeInterval(2)))
-        XCTAssertTrue(alerts.takeIfDue(at: start.addingTimeInterval(2.5)))
-        XCTAssertFalse(alerts.isReminder)
-        XCTAssertFalse(alerts.takeIfDue(at: start.addingTimeInterval(6)))
-        XCTAssertTrue(alerts.takeIfDue(at: start.addingTimeInterval(6.5)))
-        XCTAssertTrue(alerts.isReminder)
-        XCTAssertFalse(alerts.takeIfDue(at: start.addingTimeInterval(10)))
-        for phase in [LocationRefreshPhase.countdown, .cancelled, .idle] {
-            alerts.reset(for: .disableServices, immediate: true, now: start)
-            alerts.reset(for: phase, immediate: false, now: start)
-            XCTAssertFalse(alerts.isReminder)
-            XCTAssertFalse(alerts.takeIfDue(at: start.addingTimeInterval(4)))
-        }
-        alerts.reset(for: .disableServices, immediate: true, now: start)
-        XCTAssertFalse(alerts.takeIfDue(at: start.addingTimeInterval(30)))
     }
 
     func testRefreshPromptWaitsAndInvalidatesOldLinks() {

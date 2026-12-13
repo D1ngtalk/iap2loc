@@ -29,12 +29,11 @@ struct LocationStatusSnapshot: Codable, Hashable {
     var observedAt: Date
     var validUntil: Date?
     var languageCode: String? = nil
-    var refresh: LocationRefreshPresentation? = nil
 
     var refreshURL: URL? = nil
 
     var activityURL: URL? {
-        if status == .ineffective, refresh == nil, let refreshURL { return refreshURL }
+        if status == .ineffective, let refreshURL { return refreshURL }
         return URL(string: "iap2loc://console")
     }
 

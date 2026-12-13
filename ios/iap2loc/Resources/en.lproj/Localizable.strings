@@ -574,6 +574,7 @@
 "无法启动端点泵线程" = "Unable to start endpoint pump thread";
 "端点未就绪：没有收到 iAP2 探测序列（FF 55 02 00 EE 10）的回显" = "Endpoint not ready: no echo for the iAP2 detect marker (FF 55 02 00 EE 10)";
 
+"画中画不可用，请返回应用查看刷新步骤。" = "Picture in Picture is unavailable. Return to the app to follow the refresh steps.";
 "刷新定位" = "Refresh Location";
 "请关闭定位服务" = "Turn Off Location Services";
 "保持定位服务关闭" = "Keep location off";

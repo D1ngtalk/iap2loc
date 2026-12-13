@@ -26,9 +26,9 @@ struct LocationRefreshControls: View {
             Text(diagnostic).font(.footnote).foregroundStyle(AppTheme.warning)
         }
         if controller.state.phase.isActive {
-            Button { controller.openSettings() } label: {
+            Button { Task { await controller.openSettings() } } label: {
                 Label(L10n.text("打开定位服务设置"), systemImage: "arrow.up.forward.app")
-            }.accessibilityIdentifier("connection.refresh.settings")
+            }.disabled(controller.preparingVideo).accessibilityIdentifier("connection.refresh.settings")
             Button(L10n.text("取消刷新"), role: .cancel) { controller.cancel() }
                 .accessibilityIdentifier("connection.refresh.cancel")
         } else {
