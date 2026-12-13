@@ -93,7 +93,7 @@ final class RefreshVideo: NSObject, AVPictureInPictureControllerDelegate,
                     self.render(self.latest)
                 }
                 guard let self else { return }
-                Log.warn("PiP timeout requested=\(self.requested) ready=\(self.layer.isReadyForDisplay) error=\(String(describing: self.layer.error))")
+                Log.warn("PiP timeout requested=\(self.requested) status=\(self.layer.status.rawValue) error=\(String(describing: self.layer.error))")
                 self.completeStartup(false)
             }
             requestIfReady()
