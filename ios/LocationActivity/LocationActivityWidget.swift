@@ -18,7 +18,7 @@ struct LocationActivityWidget: Widget {
                     Spacer()
                     heading(status, code)
                 }
-                details(context, code)
+                details(context, code, inIsland: false)
             }
             .padding(.horizontal, 20).padding(.vertical, 14)
             .activityBackgroundTint(.black)
@@ -35,7 +35,7 @@ struct LocationActivityWidget: Widget {
                     heading(status, code).padding(.trailing, 12)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    details(context, code).padding(.horizontal, 4).padding(.top, 4)
+                    details(context, code, inIsland: true).padding(.horizontal, 4).padding(.top, 4)
                 }
             } compactLeading: {
                 Image(systemName: status.symbol).foregroundStyle(color(status))
@@ -59,12 +59,12 @@ struct LocationActivityWidget: Widget {
             .foregroundStyle(color(status)).lineLimit(1).minimumScaleFactor(0.65)
     }
 
-    private func details(_ context: ActivityViewContext<LocationActivityAttributes>, _ code: String) -> some View {
+    private func details(_ context: ActivityViewContext<LocationActivityAttributes>, _ code: String, inIsland: Bool) -> some View {
         Group {
             if context.isStale {
                 Text(L10n.text("等待应用更新定位状态", languageCode: code)).font(.caption)
             } else {
-                ActivityDetails(state: context.state, code: code)
+                ActivityDetails(state: context.state, code: code, inIsland: inIsland)
             }
         }.foregroundStyle(.white).environment(\.colorScheme, .dark)
     }
@@ -82,6 +82,7 @@ struct LocationActivityWidget: Widget {
 private struct ActivityDetails: View {
     let state: LocationStatusSnapshot
     let code: String
+    let inIsland: Bool
 
     private func title(_ key: L10n.Message) -> String {
         L10n.text(key, languageCode: code)
@@ -115,7 +116,7 @@ private struct ActivityDetails: View {
                     Spacer()
                     Text(title("海拔") + " " + (state.altitude.map { String(format: "%.1f m", $0) } ?? "—"))
                 }.font(.subheadline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
-                    .padding(.horizontal, 12).padding(.bottom, 6)
+                    .padding(.horizontal, inIsland ? 12 : 0).padding(.bottom, inIsland ? 6 : 0)
             }
         } else if state.status == .effective, let route = state.route {
             VStack(spacing: 6) {
