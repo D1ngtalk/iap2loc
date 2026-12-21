@@ -18,10 +18,13 @@ struct PathQuickControls: View {
             if model.target.pathTimed {
                 Text(L10n.text("按 GPX 时间戳回放；改用设定速度后可调整速度与抖动。"))
                     .font(.caption).foregroundStyle(AppTheme.secondary)
-                Button(L10n.text("改用设定速度")) { model.useConstantRouteSpeed() }
-                    .buttonStyle(.bordered).tint(AppTheme.accent)
-                    .disabled(model.routeEditingLocked)
-                    .buttonHint(L10n.text("改用滑动条设定速度")) { model.showToast($0) }
+                HintButton(hint: L10n.text("改用滑动条设定速度"), showHint: { model.showToast($0) }) {
+                    model.useConstantRouteSpeed()
+                } label: {
+                    Text(L10n.text("改用设定速度"))
+                }
+                .buttonStyle(.bordered).tint(AppTheme.accent)
+                .disabled(model.routeEditingLocked)
             } else {
                 NativeSegmentPicker(options: PathSpeedProfile.allCases.map { ($0.title, $0) },
                     selection: Binding(get: { model.pathSpeedProfile }, set: { model.choosePathSpeedProfile($0) }),

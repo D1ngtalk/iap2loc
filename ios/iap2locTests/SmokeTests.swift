@@ -451,4 +451,45 @@ final class SmokeTests: XCTestCase {
         XCTAssertEqual(options.transportType, 5)
         XCTAssertEqual(options.protocolType, 4)
     }
+
+    func testButtonHintGateAllowsShortTapsAndSuppressesTrailingTapAfterLongPress() {
+        var gate = ButtonHintGate()
+        // Short tap without long press executes normally.
+        gate.beginPress()
+        XCTAssertTrue(gate.consumeTap())
+
+        // Long press fires hint once and suppresses the trailing tap on touch-up.
+        gate.beginPress()
+        XCTAssertTrue(gate.fireHint())
+        XCTAssertFalse(gate.fireHint())
+        XCTAssertFalse(gate.consumeTap())
+
+        // Next tap after long press executes normally again.
+        XCTAssertTrue(gate.consumeTap())
+
+        // Dragging off after a long press (no touch-up tap) recovers on the next press.
+        gate.beginPress()
+        XCTAssertTrue(gate.fireHint())
+        gate.beginPress()
+        XCTAssertTrue(gate.consumeTap())
+
+        // Explicit touch end also clears suppression.
+        gate.beginPress()
+        XCTAssertTrue(gate.fireHint())
+        gate.endTouch()
+        XCTAssertTrue(gate.consumeTap())
+    }
+
+    func testDoubleTapDetectorSeparatesSingleAndDoubleTaps() {
+        var detector = DoubleTapDetector(window: 0.35)
+        XCTAssertFalse(detector.registerTap(at: 10.0))
+        XCTAssertTrue(detector.registerTap(at: 10.25))
+        // Third tap starts a fresh sequence.
+        XCTAssertFalse(detector.registerTap(at: 10.40))
+        // Tap outside window starts a fresh sequence.
+        XCTAssertFalse(detector.registerTap(at: 11.00))
+        // Long-press reset prevents pairing with a prior tap.
+        detector.reset()
+        XCTAssertFalse(detector.registerTap(at: 11.10))
+    }
 }

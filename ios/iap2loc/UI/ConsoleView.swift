@@ -26,6 +26,8 @@ struct ConsoleView: View {
     @State private var mapViewport: CGRect?
     @State private var mapChromeRegions: [MapChromeRegion: CGRect] = [:]
     @StateObject private var mapTouchRegions = MapTouchRegions()
+    @State private var deviceTapDetector = DoubleTapDetector()
+    @State private var landscapeDragGate = ButtonHintGateBox()
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -166,7 +168,11 @@ struct ConsoleView: View {
     }
 
     private var landscapeHandle: some View {
-        Button { setLandscapePanel(!landscapePanelVisible) } label: {
+        Button {
+            if landscapeDragGate.gate.consumeTap() {
+                setLandscapePanel(!landscapePanelVisible)
+            }
+        } label: {
             Image(systemName: landscapePanelVisible ? "chevron.right" : "chevron.left")
                 .font(.footnote.bold()).foregroundStyle(AppTheme.text)
                 .frame(width: 24, height: 88).contentShape(Capsule())
@@ -174,11 +180,23 @@ struct ConsoleView: View {
                 .frame(width: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .highPriorityGesture(DragGesture(minimumDistance: 20).onEnded { value in
-            guard abs(value.translation.width) > abs(value.translation.height) else { return }
-            if value.translation.width < -25 { setLandscapePanel(true) }
-            else if value.translation.width > 25 { setLandscapePanel(false) }
-        })
+        .simultaneousGesture(DragGesture(minimumDistance: 20)
+            .onChanged { value in
+                if abs(value.translation.width) > abs(value.translation.height) {
+                    _ = landscapeDragGate.gate.fireHint()
+                }
+            }
+            .onEnded { value in
+                let gate = landscapeDragGate
+                defer {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        gate.gate.endTouch()
+                    }
+                }
+                guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                if value.translation.width < -25 { setLandscapePanel(true) }
+                else if value.translation.width > 25 { setLandscapePanel(false) }
+            })
         .accessibilityLabel(landscapePanelVisible ? L10n.text("隐藏控制台") : L10n.text("显示控制台"))
         .accessibilityHint(L10n.text("从右侧向左滑呼出控制台，向右滑收起"))
         .accessibilityIdentifier("console.panel.drawer")
@@ -284,26 +302,22 @@ struct ConsoleView: View {
 
     @ViewBuilder private var statusCapsule: some View {
         if canRefresh {
-            statusLabel
-                .gesture(LongPressGesture(minimumDuration: 0.5).exclusively(before: TapGesture())
-                    .onEnded { gesture in
-                        switch gesture {
-                        case .first: startRefresh()
-                        case .second: showConnection = true
-                        }
-                    })
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(L10n.text("未生效 · 长按刷新"))
-                .accessibilityAddTraits(.isButton)
-                .accessibilityIdentifier("console.status")
-                .accessibilityAction { showConnection = true }
-                .accessibilityAction(named: Text(L10n.text("刷新定位"))) { startRefresh() }
+            LongPressButton(minimumDuration: 0.5, action: { showConnection = true }, onLongPress: { startRefresh() }) {
+                statusLabel
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.text("未生效 · 长按刷新"))
+            .accessibilityIdentifier("console.status")
+            .accessibilityAction(named: Text(L10n.text("刷新定位"))) { startRefresh() }
         } else {
-            Button { showConnection = true } label: { statusLabel }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("console.status")
-                .accessibilityLabel(L10n.text("定位状态：\(model.locationStatus.title)"))
-                .buttonHint(L10n.text("查看定位状态、连接与诊断")) { model.showToast($0) }
+            HintButton(hint: L10n.text("查看定位状态、连接与诊断"), showHint: { model.showToast($0) }) {
+                showConnection = true
+            } label: {
+                statusLabel
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("console.status")
+            .accessibilityLabel(L10n.text("定位状态：\(model.locationStatus.title)"))
         }
     }
 
@@ -352,7 +366,7 @@ struct ConsoleView: View {
 
     private var searchBar: some View {
         HStack(spacing: 8) {
-            Button {
+            HintButton(hint: L10n.text("搜索地点、输入坐标或选择收藏"), showHint: { model.showToast($0) }) {
                 showSearch = true
             } label: {
                 HStack(spacing: 9) {
@@ -374,7 +388,6 @@ struct ConsoleView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("console.search")
             .accessibilityLabel(L10n.text("搜索地点或输入经纬度"))
-            .buttonHint(L10n.text("搜索地点、输入坐标或选择收藏")) { model.showToast($0) }
 
             if model.targetSelected {
                 circleButton("xmark", label: L10n.text("清除目标位置"), identifier: "console.search.clear") {
@@ -386,7 +399,7 @@ struct ConsoleView: View {
 
     private func circleButton(_ symbol: String, label: String, identifier: String,
                               action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        HintButton(hint: label, showHint: { model.showToast($0) }, action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(AppTheme.text)
@@ -397,7 +410,6 @@ struct ConsoleView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityIdentifier(identifier)
-        .buttonHint(label) { model.showToast($0) }
     }
 
     // MARK: - Map controls
@@ -433,19 +445,25 @@ struct ConsoleView: View {
     }
 
     private var deviceButton: some View {
-        Image(systemName: "location.fill")
-            .font(.system(size: 16, weight: .semibold)).foregroundStyle(AppTheme.accent)
-            .frame(width: 44, height: 44).contentShape(Circle())
-            .liquidGlass(in: Circle(), interactive: true)
-            .gesture(LongPressGesture(minimumDuration: 0.55).onEnded { _ in
-                model.showToast(L10n.text("轻点回中，双击使用当前位置"))
-            }.exclusively(before: TapGesture(count: 2).onEnded { model.useDeviceLocation() }
-                .exclusively(before: TapGesture().onEnded { model.recenterOnDeviceLocation() })))
-            .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-            .accessibilityLabel(L10n.text("回到系统定位")).accessibilityHint(L10n.text("轻点回中，双击使用当前位置"))
-            .accessibilityAction { model.recenterOnDeviceLocation() }
-            .accessibilityAction(named: Text(L10n.text("使用当前位置"))) { model.useDeviceLocation() }
-            .accessibilityIdentifier("console.device")
+        LongPressButton(action: {
+            if deviceTapDetector.registerTap(at: ProcessInfo.processInfo.systemUptime) {
+                model.useDeviceLocation()
+            } else {
+                model.recenterOnDeviceLocation()
+            }
+        }, onLongPress: {
+            deviceTapDetector.reset()
+            model.showToast(L10n.text("轻点回中，双击使用当前位置"))
+        }) {
+            Image(systemName: "location.fill")
+                .font(.system(size: 16, weight: .semibold)).foregroundStyle(AppTheme.accent)
+                .frame(width: 44, height: 44).contentShape(Circle())
+                .liquidGlass(in: Circle(), interactive: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L10n.text("回到系统定位")).accessibilityHint(L10n.text("轻点回中，双击使用当前位置"))
+        .accessibilityAction(named: Text(L10n.text("使用当前位置"))) { model.useDeviceLocation() }
+        .accessibilityIdentifier("console.device")
     }
 }
 

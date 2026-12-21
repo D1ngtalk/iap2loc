@@ -25,6 +25,38 @@ final class LaunchSmokeTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["console.target.coordinates"].label, coordinate)
     }
 
+    func testConsoleButtonsRespondToTapAndLongPress() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["-onboardingDone", "YES", "-AppleLanguages", "(zh-Hans)",
+                               "-AppleLocale", "zh_CN", "-appLanguage", "zh-Hans"]
+        app.launch()
+        let start = app.buttons["console.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 15))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.34)).tap()
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: start)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
+
+        // Right-side location arrow responds to a single tap immediately.
+        app.buttons["console.device"].tap()
+        let deviceHint = app.staticTexts
+            .matching(NSPredicate(format: "label CONTAINS %@", "双击使用当前位置")).firstMatch
+        XCTAssertTrue(deviceHint.waitForExistence(timeout: 5))
+
+        // Long-pressing Start Location shows its hint without invoking startLocation().
+        start.press(forDuration: 0.8)
+        let startHint = app.staticTexts
+            .matching(NSPredicate(format: "label CONTAINS %@", "启动定位，路径在系统采信后开始前进")).firstMatch
+        XCTAssertTrue(startHint.waitForExistence(timeout: 5))
+        XCTAssertTrue(start.label.contains("启动定位"))
+
+        // A normal tap after the long press invokes startLocation() and transitions to Reconnect on Simulator.
+        start.tap()
+        let failed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "重新连接"), object: start)
+        XCTAssertEqual(XCTWaiter.wait(for: [failed], timeout: 10), .completed)
+    }
+
     func testAAOnboardingDisclaimerAndStatusPage() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait

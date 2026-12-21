@@ -107,7 +107,7 @@ struct LocationQuickControls: View {
     private func adjustmentButton(_ label: String, symbol: String, id: String, enabled: Bool = true,
                                   alignment: Alignment = .trailing,
                                   action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        HintButton(hint: label, showHint: { model.showToast($0) }, action: action) {
             Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(AppTheme.text)
                 .frame(width: 28, height: 28)
@@ -116,7 +116,6 @@ struct LocationQuickControls: View {
         }
         .buttonStyle(.plain).accessibilityLabel(label)
         .accessibilityIdentifier("console.quick.\(id)")
-        .buttonHint(label) { model.showToast($0) }
         .disabled(!enabled).opacity(enabled ? 1 : 0.32)
     }
 }
