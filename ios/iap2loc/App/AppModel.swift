@@ -139,6 +139,8 @@ struct TargetDraft {
 /// screens share. Everything here is touched on the main thread.
 @MainActor
 final class AppModel: ObservableObject {
+    static let shared = AppModel()
+
     let settings: AppSettings
     let identity: IdentityStore
     let config: AppConfig
@@ -271,6 +273,7 @@ final class AppModel: ObservableObject {
     private var authenticationRejected = false
     private var wasConnected = false
     private var sceneActive = false
+    var isSceneActive: Bool { sceneActive }
     let accessory: AccessoryCoordinator
 
     @Published var draft = TargetDraft()
@@ -655,7 +658,7 @@ final class AppModel: ObservableObject {
         updateLocationStatus()
     }
 
-    private func updateLocationStatus() {
+    func updateLocationStatus() {
         if !accessory.isLocationDesired && locationState != .stopping { locationSessionStarted = false }
         let connected = accessoryState.isReady && accessory.isLocationDesired
         if connected && !wasConnected { connectionBeganAt = Date() }
@@ -733,6 +736,19 @@ final class AppModel: ObservableObject {
         showActivitySpeed = false
         accessory.stopLocation()
         if locationRefresh.state.phase.isActive { locationRefresh.cancel() }
+        updateLocationStatus()
+        refreshLater()
+    }
+
+    func stopLocationAndWait() async {
+        activitySession = UUID().uuidString
+        showActivitySpeed = false
+        if locationRefresh.state.phase.isActive { locationRefresh.cancel() }
+        await withCheckedContinuation { continuation in
+            accessory.stopLocation {
+                continuation.resume()
+            }
+        }
         updateLocationStatus()
         refreshLater()
     }

@@ -126,6 +126,7 @@ final class AccessoryCoordinator: ObservableObject {
     private var terminalFailure = false
     private var operationPending = false
     private var cancelScheduledRetry: (() -> Void)?
+    private var stopWaiters: [() -> Void] = []
     private var generation = UUID()
     private var rate = 250
 
@@ -168,7 +169,8 @@ final class AccessoryCoordinator: ObservableObject {
         fail(reason, unavailable: true)
     }
 
-    func stopLocation() {
+    func stopLocation(completion: (() -> Void)? = nil) {
+        if let completion { stopWaiters.append(completion) }
         guard location != .stopping else { return }
         wantsLocation = false
         terminalFailure = false
@@ -180,12 +182,22 @@ final class AccessoryCoordinator: ObservableObject {
         operationPending = true
         let token = generation
         driver.close { [weak self] in
-            guard let self, self.generation == token else { return }
-            self.operationPending = false
-            self.location = .idle
-            self.link = .idle
-            Log.info(L10n.text("[配件管理] 定位已停止，虚拟配件已释放"))
+            guard let self else { return }
+            if self.generation == token {
+                self.operationPending = false
+                self.location = .idle
+                self.link = .idle
+                Log.info(L10n.text("[配件管理] 定位已停止，虚拟配件已释放"))
+            }
+            self.flushStopWaiters()
         }
+    }
+
+    private func flushStopWaiters() {
+        guard !stopWaiters.isEmpty else { return }
+        let waiters = stopWaiters
+        stopWaiters.removeAll()
+        for waiter in waiters { waiter() }
     }
 
     /// Explicit recovery after a failed start, using the current rate rather than a stale one.
