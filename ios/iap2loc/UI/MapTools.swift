@@ -8,6 +8,8 @@ struct ButtonHintGate {
     private(set) var hintFired = false
     private(set) var suppressTap = false
 
+    init() {}
+
     mutating func beginPress() {
         hintFired = false
         suppressTap = false
@@ -41,6 +43,7 @@ struct ButtonHintGate {
 /// touch state synchronously without mutating SwiftUI `@State` during a view update.
 final class ButtonHintGateBox {
     var gate = ButtonHintGate()
+    init() {}
 }
 
 /// Distinguishes single and double taps without `LongPressGesture.exclusively(before: TapGesture)`,
@@ -48,6 +51,10 @@ final class ButtonHintGateBox {
 struct DoubleTapDetector {
     var window: TimeInterval = 0.35
     private var lastTap: TimeInterval?
+
+    init(window: TimeInterval = 0.35) {
+        self.window = window
+    }
 
     mutating func registerTap(at now: TimeInterval) -> Bool {
         if let previous = lastTap, now >= previous, now - previous <= window {
@@ -67,13 +74,23 @@ struct DoubleTapDetector {
 /// (which blocks button taps on iOS 16 and iOS 17) while suppressing the trailing tap
 /// when a long press fires.
 struct LongPressButton<Label: View>: View {
-    var minimumDuration: Double = 0.55
+    let minimumDuration: Double
     let action: () -> Void
     let onLongPress: () -> Void
     @ViewBuilder let label: () -> Label
 
     @State private var box = ButtonHintGateBox()
     @GestureState private var pressing = false
+
+    init(minimumDuration: Double = 0.55,
+         action: @escaping () -> Void,
+         onLongPress: @escaping () -> Void,
+         @ViewBuilder label: @escaping () -> Label) {
+        self.minimumDuration = minimumDuration
+        self.action = action
+        self.onLongPress = onLongPress
+        self.label = label
+    }
 
     var body: some View {
         Button {
@@ -99,6 +116,16 @@ struct HintButton<Label: View>: View {
     let showHint: (String) -> Void
     let action: () -> Void
     @ViewBuilder let label: () -> Label
+
+    init(hint: String,
+         showHint: @escaping (String) -> Void,
+         action: @escaping () -> Void,
+         @ViewBuilder label: @escaping () -> Label) {
+        self.hint = hint
+        self.showHint = showHint
+        self.action = action
+        self.label = label
+    }
 
     var body: some View {
         LongPressButton(action: action, onLongPress: { showHint(hint) }, label: label)
