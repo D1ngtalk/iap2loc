@@ -34,11 +34,19 @@ enum LocationShortcutRuntime {
     }
 
     /// ActivityKit rejects `Activity.request` unless the app has entered the foreground.
-    /// Wait briefly for SwiftUI/UIApplication to become active when an intent opens the app.
+    /// Wait briefly for SwiftUI/UIApplication to become active when the user opts into opening the app.
     static var waitForForegroundForLiveActivity: (AppModel) async -> Bool = { model in
         await AppModel.waitForRefreshWindow(attempts: 60) {
             model.isSceneActive || UIApplication.shared.applicationState == .active
         }
+    }
+
+    static var openAppInForeground: (@MainActor () async throws -> Void, AppModel) async throws -> Void = { requestForeground, model in
+        if !(model.isSceneActive || UIApplication.shared.applicationState == .active) {
+            try await requestForeground()
+        }
+        _ = await waitForForegroundForLiveActivity(model)
+        model.ensureLiveActivity()
     }
 
     static var waitForRunningSession: (AppModel) async -> Bool = { model in
@@ -328,13 +336,19 @@ struct FavoriteRouteEntityQuery: EntityStringQuery {
 
 // MARK: - 1. Start Coordinate Location Intent
 
-struct StartCoordinateLocationIntent: AppIntent {
+@available(iOS 16.4, *)
+struct StartCoordinateLocationIntent: ForegroundContinuableIntent {
     static var title: LocalizedStringResource = "启动指定经纬度定位"
     static var description = IntentDescription(
-        "按指定纬度和经度启动单点模拟定位，支持选择 WGS-84 或 GCJ-02 坐标系以及可选海拔。",
+        "按指定纬度和经度在后台启动单点模拟定位，支持选择 WGS-84 或 GCJ-02 坐标系、可选海拔以及是否打开 App。",
         categoryName: "定位控制"
     )
-    static var openAppWhenRun: Bool = true
+    static var openAppWhenRun: Bool = false
+
+    #if compiler(>=6.2)
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+    #endif
 
     @Parameter(title: "纬度", description: "目标纬度，范围 -90 到 90")
     var latitude: Double
@@ -348,10 +362,14 @@ struct StartCoordinateLocationIntent: AppIntent {
     @Parameter(title: "海拔（米）", description: "可选的目标海拔高度（米）")
     var altitude: Double?
 
+    @Parameter(title: "打开 App", description: "可选，默认关闭；开启后启动定位时切换到前台以立即显示实时活动与灵动岛", default: false)
+    var openApp: Bool
+
     static var parameterSummary: some ParameterSummary {
         Summary("启动定位到纬度 \(\.$latitude)，经度 \(\.$longitude)") {
             \.$coordinateSystem
             \.$altitude
+            \.$openApp
         }
     }
 
@@ -361,12 +379,14 @@ struct StartCoordinateLocationIntent: AppIntent {
         latitude: Double,
         longitude: Double,
         coordinateSystem: ShortcutCoordinateSystem = .wgs84,
-        altitude: Double? = nil
+        altitude: Double? = nil,
+        openApp: Bool = false
     ) {
         self.latitude = latitude
         self.longitude = longitude
         self.coordinateSystem = coordinateSystem
         self.altitude = altitude
+        self.openApp = openApp
     }
 
     @MainActor
@@ -392,8 +412,25 @@ struct StartCoordinateLocationIntent: AppIntent {
             name: nil
         )
         model.recenterOnTarget()
-        _ = await LocationShortcutRuntime.waitForForegroundForLiveActivity(model)
         try LocationShortcutRuntime.startPointSimulation(in: model)
+
+        if openApp {
+            do {
+                try await LocationShortcutRuntime.openAppInForeground({
+                    #if compiler(>=6.2)
+                    if #available(iOS 26.0, *) {
+                        try await self.continueInForeground(alwaysConfirm: false)
+                    } else {
+                        try await self.requestToContinueInForeground()
+                    }
+                    #else
+                    try await self.requestToContinueInForeground()
+                    #endif
+                }, model)
+            } catch {
+                Log.warn("快捷指令请求打开应用未完成：\(error.localizedDescription)")
+            }
+        }
 
         let formatted = String(format: "%.6f, %.6f", resolvedPoint.latitude, resolvedPoint.longitude)
         let message = coordinateSystem == .gcj02
@@ -405,25 +442,37 @@ struct StartCoordinateLocationIntent: AppIntent {
 
 // MARK: - 2. Start Favorite Point Location Intent
 
-struct StartFavoritePointLocationIntent: AppIntent {
+@available(iOS 16.4, *)
+struct StartFavoritePointLocationIntent: ForegroundContinuableIntent {
     static var title: LocalizedStringResource = "启动收藏点定位"
     static var description = IntentDescription(
-        "从已保存的收藏点中选择一个位置并启动单点模拟定位。",
+        "从已保存的收藏点中选择一个位置并在后台启动单点模拟定位，可选是否打开 App。",
         categoryName: "定位控制"
     )
-    static var openAppWhenRun: Bool = true
+    static var openAppWhenRun: Bool = false
+
+    #if compiler(>=6.2)
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+    #endif
 
     @Parameter(title: "收藏点", description: "选择已保存的收藏坐标点")
     var favoritePoint: FavoritePointEntity
 
+    @Parameter(title: "打开 App", description: "可选，默认关闭；开启后启动定位时切换到前台以立即显示实时活动与灵动岛", default: false)
+    var openApp: Bool
+
     static var parameterSummary: some ParameterSummary {
-        Summary("启动收藏点 \(\.$favoritePoint) 的定位")
+        Summary("启动收藏点 \(\.$favoritePoint) 的定位") {
+            \.$openApp
+        }
     }
 
     init() {}
 
-    init(favoritePoint: FavoritePointEntity) {
+    init(favoritePoint: FavoritePointEntity, openApp: Bool = false) {
         self.favoritePoint = favoritePoint
+        self.openApp = openApp
     }
 
     @MainActor
@@ -447,8 +496,25 @@ struct StartFavoritePointLocationIntent: AppIntent {
         }
 
         model.useFavorite(saved)
-        _ = await LocationShortcutRuntime.waitForForegroundForLiveActivity(model)
         try LocationShortcutRuntime.startPointSimulation(in: model)
+
+        if openApp {
+            do {
+                try await LocationShortcutRuntime.openAppInForeground({
+                    #if compiler(>=6.2)
+                    if #available(iOS 26.0, *) {
+                        try await self.continueInForeground(alwaysConfirm: false)
+                    } else {
+                        try await self.requestToContinueInForeground()
+                    }
+                    #else
+                    try await self.requestToContinueInForeground()
+                    #endif
+                }, model)
+            } catch {
+                Log.warn("快捷指令请求打开应用未完成：\(error.localizedDescription)")
+            }
+        }
 
         let formatted = String(format: "%.5f, %.5f", saved.latitude, saved.longitude)
         return .result(dialog: IntentDialog(stringLiteral: "已启动收藏点「\(saved.name)」的定位（\(formatted)）。"))
@@ -457,13 +523,19 @@ struct StartFavoritePointLocationIntent: AppIntent {
 
 // MARK: - 3. Start Favorite Route Location Intent
 
-struct StartFavoriteRouteLocationIntent: AppIntent {
+@available(iOS 16.4, *)
+struct StartFavoriteRouteLocationIntent: ForegroundContinuableIntent {
     static var title: LocalizedStringResource = "启动收藏路径定位"
     static var description = IntentDescription(
-        "从已保存的收藏路径中选择一条轨迹并启动路径模拟定位，可选覆盖移动速度。",
+        "从已保存的收藏路径中选择一条轨迹并在后台启动路径模拟定位，可选覆盖移动速度以及是否打开 App。",
         categoryName: "定位控制"
     )
-    static var openAppWhenRun: Bool = true
+    static var openAppWhenRun: Bool = false
+
+    #if compiler(>=6.2)
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+    #endif
 
     @Parameter(title: "收藏路径", description: "选择已保存的收藏路径")
     var favoriteRoute: FavoriteRouteEntity
@@ -471,17 +543,22 @@ struct StartFavoriteRouteLocationIntent: AppIntent {
     @Parameter(title: "速度（km/h）", description: "可选，覆盖收藏路径保存的移动速度（km/h）")
     var speedKmh: Double?
 
+    @Parameter(title: "打开 App", description: "可选，默认关闭；开启后启动定位时切换到前台以立即显示实时活动与灵动岛", default: false)
+    var openApp: Bool
+
     static var parameterSummary: some ParameterSummary {
         Summary("启动收藏路径 \(\.$favoriteRoute) 的定位") {
             \.$speedKmh
+            \.$openApp
         }
     }
 
     init() {}
 
-    init(favoriteRoute: FavoriteRouteEntity, speedKmh: Double? = nil) {
+    init(favoriteRoute: FavoriteRouteEntity, speedKmh: Double? = nil, openApp: Bool = false) {
         self.favoriteRoute = favoriteRoute
         self.speedKmh = speedKmh
+        self.openApp = openApp
     }
 
     @MainActor
@@ -513,12 +590,29 @@ struct StartFavoriteRouteLocationIntent: AppIntent {
             if model.target.pathTimed { model.useConstantRouteSpeed() }
             model.setQuickParameter(\.pathSpeedKmh, value: speedKmh)
         }
-        _ = await LocationShortcutRuntime.waitForForegroundForLiveActivity(model)
         model.startLocation()
         model.ensureLiveActivity()
 
         if case let .failed(reason) = model.locationState {
             throw LocationShortcutError.startFailed(reason)
+        }
+
+        if openApp {
+            do {
+                try await LocationShortcutRuntime.openAppInForeground({
+                    #if compiler(>=6.2)
+                    if #available(iOS 26.0, *) {
+                        try await self.continueInForeground(alwaysConfirm: false)
+                    } else {
+                        try await self.requestToContinueInForeground()
+                    }
+                    #else
+                    try await self.requestToContinueInForeground()
+                    #endif
+                }, model)
+            } catch {
+                Log.warn("快捷指令请求打开应用未完成：\(error.localizedDescription)")
+            }
         }
 
         let message = "已启动收藏路径「\(saved.name)」的定位（共 \(vertices.count) 个路径点，速度 \(model.draft.pathSpeedKmh) km/h）。"
@@ -605,6 +699,7 @@ struct RefreshLocationCacheIntent: AppIntent {
 
 // MARK: - Shortcuts Registration
 
+@available(iOS 16.4, *)
 struct Iap2LocShortcutsProvider: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(

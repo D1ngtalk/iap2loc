@@ -576,6 +576,14 @@ final class AppModel: ObservableObject {
         NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)
             .sink { [weak self] _ in self?.stopLocation() }
             .store(in: &cancellables)
+        NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                if !self.sceneActive { self.setSceneActive(true) }
+                else { self.ensureLiveActivity() }
+            }
+            .store(in: &cancellables)
 
         // The virtual endpoint never declares a Bluetooth transport, so the reported adapter address
         // is meaningless here: keep it out of the profile and out of iap2loc.json.

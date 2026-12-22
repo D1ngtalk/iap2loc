@@ -9,6 +9,7 @@ final class LocationShortcutsTests: XCTestCase {
 
     @MainActor
     func testStartCoordinateLocationAppliesWGS84AndStartsSession() async throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("Requires iOS 16.4+") }
         let harness = try ShortcutTestHarness()
         defer { harness.tearDown() }
 
@@ -31,6 +32,7 @@ final class LocationShortcutsTests: XCTestCase {
 
     @MainActor
     func testStartCoordinateLocationConvertsGCJ02ToWGS84() async throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("Requires iOS 16.4+") }
         let harness = try ShortcutTestHarness()
         defer { harness.tearDown() }
 
@@ -49,6 +51,7 @@ final class LocationShortcutsTests: XCTestCase {
 
     @MainActor
     func testStartCoordinateLocationRejectsOutOfRangeCoordinates() async throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("Requires iOS 16.4+") }
         let harness = try ShortcutTestHarness()
         defer { harness.tearDown() }
 
@@ -77,6 +80,7 @@ final class LocationShortcutsTests: XCTestCase {
 
     @MainActor
     func testStartCoordinateLocationThrowsWhenEndpointUnavailable() async throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("Requires iOS 16.4+") }
         let harness = try ShortcutTestHarness()
         defer { harness.tearDown() }
 
@@ -96,6 +100,7 @@ final class LocationShortcutsTests: XCTestCase {
 
     @MainActor
     func testFavoritePointEntityQueryFiltersPointsAndStartsSimulation() async throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("Requires iOS 16.4+") }
         let harness = try ShortcutTestHarness()
         defer { harness.tearDown() }
 
@@ -139,6 +144,7 @@ final class LocationShortcutsTests: XCTestCase {
 
     @MainActor
     func testStartFavoritePointThrowsWhenDeleted() async throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("Requires iOS 16.4+") }
         let harness = try ShortcutTestHarness()
         defer { harness.tearDown() }
 
@@ -158,6 +164,7 @@ final class LocationShortcutsTests: XCTestCase {
 
     @MainActor
     func testFavoriteRouteEntityQueryFiltersRoutesAndSwitchesBetweenModes() async throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("Requires iOS 16.4+") }
         let harness = try ShortcutTestHarness()
         defer { harness.tearDown() }
 
@@ -218,6 +225,7 @@ final class LocationShortcutsTests: XCTestCase {
 
     @MainActor
     func testStartFavoriteRouteThrowsForDeletedEmptyOrInsufficientRoute() async throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("Requires iOS 16.4+") }
         let harness = try ShortcutTestHarness()
         defer { harness.tearDown() }
 
@@ -279,6 +287,7 @@ final class LocationShortcutsTests: XCTestCase {
 
     @MainActor
     func testStopLocationTerminatesActiveSessionAndCleansState() async throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("Requires iOS 16.4+") }
         let harness = try ShortcutTestHarness()
         defer { harness.tearDown() }
 
@@ -300,6 +309,7 @@ final class LocationShortcutsTests: XCTestCase {
 
     @MainActor
     func testRefreshLocationCacheRequiresRunningSessionAndTriggersWorkflow() async throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("Requires iOS 16.4+") }
         let harness = try ShortcutTestHarness()
         defer { harness.tearDown() }
 
@@ -343,35 +353,30 @@ final class LocationShortcutsTests: XCTestCase {
         }
     }
 
-    // MARK: - AppShortcutsProvider Registration & Foreground Configuration
+    // MARK: - AppShortcutsProvider Registration & Optional Foreground Toggle
 
-    func testAllFiveShortcutsAreRegisteredAndConfigureForegroundCorrectly() {
+    func testAllFiveShortcutsAreRegisteredAndDefaultToBackgroundStart() throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("Requires iOS 16.4+") }
         XCTAssertEqual(Iap2LocShortcutsProvider.appShortcuts.count, 5)
-        XCTAssertTrue(StartCoordinateLocationIntent.openAppWhenRun)
-        XCTAssertTrue(StartFavoritePointLocationIntent.openAppWhenRun)
-        XCTAssertTrue(StartFavoriteRouteLocationIntent.openAppWhenRun)
+        XCTAssertFalse(StartCoordinateLocationIntent.openAppWhenRun)
+        XCTAssertFalse(StartFavoritePointLocationIntent.openAppWhenRun)
+        XCTAssertFalse(StartFavoriteRouteLocationIntent.openAppWhenRun)
         XCTAssertFalse(StopLocationIntent.openAppWhenRun)
         XCTAssertTrue(RefreshLocationCacheIntent.openAppWhenRun)
     }
 
     @MainActor
-    func testStartIntentsWaitForForegroundBeforeStartingLiveActivity() async throws {
+    func testStartIntentsOnlyOpenAppWhenOptionalParameterIsEnabled() async throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("Requires iOS 16.4+") }
         let harness = try ShortcutTestHarness()
         defer { harness.tearDown() }
 
-        var foregroundWaits = 0
-        LocationShortcutRuntime.waitForForegroundForLiveActivity = { _ in
-            foregroundWaits += 1
-            return true
+        var foregroundRequests = 0
+        LocationShortcutRuntime.openAppInForeground = { _, _ in
+            foregroundRequests += 1
         }
 
-        _ = try await StartCoordinateLocationIntent(latitude: 31.2304, longitude: 121.4737).perform()
-        XCTAssertEqual(foregroundWaits, 1)
-
         let point = harness.model.config.addFavorite(name: "测试点", latitude: 31.24, longitude: 121.48, altitude: nil, accuracy: nil)
-        _ = try await StartFavoritePointLocationIntent(favoritePoint: FavoritePointEntity(favorite: point)).perform()
-        XCTAssertEqual(foregroundWaits, 2)
-
         let route = harness.model.config.addFavorite(
             name: "测试路径",
             latitude: 31.24,
@@ -380,8 +385,29 @@ final class LocationShortcutsTests: XCTestCase {
             accuracy: nil,
             route: [RouteVertex(GeoPoint(31.24, 121.48)), RouteVertex(GeoPoint(31.25, 121.49))]
         )
+
+        // Default (openApp = false) stays in background and never requests foreground.
+        _ = try await StartCoordinateLocationIntent(latitude: 31.2304, longitude: 121.4737).perform()
+        _ = try await StartFavoritePointLocationIntent(favoritePoint: FavoritePointEntity(favorite: point)).perform()
         _ = try await StartFavoriteRouteLocationIntent(favoriteRoute: FavoriteRouteEntity(favorite: route)).perform()
-        XCTAssertEqual(foregroundWaits, 3)
+        XCTAssertEqual(foregroundRequests, 0)
+
+        // Enabling openApp = true requests foreground on all three start intents.
+        _ = try await StartCoordinateLocationIntent(latitude: 31.2304, longitude: 121.4737, openApp: true).perform()
+        XCTAssertEqual(foregroundRequests, 1)
+
+        _ = try await StartFavoritePointLocationIntent(favoritePoint: FavoritePointEntity(favorite: point), openApp: true).perform()
+        XCTAssertEqual(foregroundRequests, 2)
+
+        _ = try await StartFavoriteRouteLocationIntent(favoriteRoute: FavoriteRouteEntity(favorite: route), openApp: true).perform()
+        XCTAssertEqual(foregroundRequests, 3)
+
+        // Even if foreground escalation throws (e.g. locked screen), location remains started.
+        LocationShortcutRuntime.openAppInForeground = { _, _ in
+            throw NSError(domain: "test", code: 1)
+        }
+        _ = try await StartCoordinateLocationIntent(latitude: 31.2304, longitude: 121.4737, openApp: true).perform()
+        XCTAssertTrue(harness.model.accessory.isLocationDesired)
     }
 }
 
@@ -398,6 +424,7 @@ private final class ShortcutTestHarness {
     private let savedModelProvider: () -> AppModel
     private let savedWaitForRefreshWindow: (AppModel) async -> Bool
     private let savedWaitForForegroundForLiveActivity: (AppModel) async -> Bool
+    private let savedOpenAppInForeground: (@MainActor () async throws -> Void, AppModel) async throws -> Void
     private let savedWaitForRunningSession: (AppModel) async -> Bool
     private let savedTriggerLocationRefresh: (AppModel) async -> LocationRefreshOutcome
 
@@ -429,12 +456,14 @@ private final class ShortcutTestHarness {
         savedModelProvider = LocationShortcutRuntime.modelProvider
         savedWaitForRefreshWindow = LocationShortcutRuntime.waitForRefreshWindow
         savedWaitForForegroundForLiveActivity = LocationShortcutRuntime.waitForForegroundForLiveActivity
+        savedOpenAppInForeground = LocationShortcutRuntime.openAppInForeground
         savedWaitForRunningSession = LocationShortcutRuntime.waitForRunningSession
         savedTriggerLocationRefresh = LocationShortcutRuntime.triggerLocationRefresh
 
         unavailableBox = { [weak self] in self?.unavailableMessage }
         LocationShortcutRuntime.modelProvider = { [unowned self] in self.model }
         LocationShortcutRuntime.waitForForegroundForLiveActivity = { _ in true }
+        LocationShortcutRuntime.openAppInForeground = { _, _ in }
     }
 
     func makeRunningSession() {
@@ -460,6 +489,7 @@ private final class ShortcutTestHarness {
         LocationShortcutRuntime.modelProvider = savedModelProvider
         LocationShortcutRuntime.waitForRefreshWindow = savedWaitForRefreshWindow
         LocationShortcutRuntime.waitForForegroundForLiveActivity = savedWaitForForegroundForLiveActivity
+        LocationShortcutRuntime.openAppInForeground = savedOpenAppInForeground
         LocationShortcutRuntime.waitForRunningSession = savedWaitForRunningSession
         LocationShortcutRuntime.triggerLocationRefresh = savedTriggerLocationRefresh
         defaults.removePersistentDomain(forName: defaultsSuite)
