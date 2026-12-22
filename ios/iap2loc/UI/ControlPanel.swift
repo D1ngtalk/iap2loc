@@ -174,7 +174,8 @@ struct ControlPanel: View {
             Spacer(minLength: 4)
 
             if model.targetSelected && !typeSize.isAccessibilitySize {
-                Button(action: onFavorite) {
+                HintButton(hint: model.currentFavorite == nil ? (model.draft.mode == .path ? L10n.text("收藏整条轨迹") : L10n.text("收藏当前坐标")) : L10n.text("再点一次取消收藏"),
+                           showHint: { model.showToast($0) }, action: onFavorite) {
                     Image(systemName: model.currentFavorite == nil ? "heart" : "heart.fill")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(model.currentFavorite == nil ? AppTheme.secondary : AppTheme.error)
@@ -185,9 +186,8 @@ struct ControlPanel: View {
                 .accessibilityLabel(model.currentFavorite == nil ? (model.draft.mode == .path ? L10n.text("收藏整条轨迹") : L10n.text("收藏当前坐标")) : L10n.text("已收藏，再点一次取消收藏"))
                 .accessibilityValue(model.currentFavorite == nil ? L10n.text("未收藏") : L10n.text("已收藏"))
                 .accessibilityIdentifier("console.favorite")
-                .buttonHint(model.currentFavorite == nil ? (model.draft.mode == .path ? L10n.text("收藏整条轨迹") : L10n.text("收藏当前坐标")) : L10n.text("再点一次取消收藏")) { model.showToast($0) }
 
-                Button(action: onClear) {
+                HintButton(hint: L10n.text("清除当前目标"), showHint: { model.showToast($0) }, action: onClear) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 17, weight: .regular))
                         .foregroundStyle(AppTheme.secondary.opacity(0.8))
@@ -198,7 +198,6 @@ struct ControlPanel: View {
                 .accessibilityLabel(L10n.text("清除目标位置"))
                 .accessibilityIdentifier("console.target.clear")
                 .disabled(model.routeEditingLocked)
-                .buttonHint(L10n.text("清除当前目标")) { model.showToast($0) }
             }
         }
     }
@@ -248,7 +247,9 @@ struct ControlPanel: View {
         case .running:
             if model.draft.mode == .path {
                 HStack(spacing: 10) {
-                    Button { model.togglePathMovement() } label: {
+                    HintButton(hint: L10n.text("仅暂停路径前进，定位连接保持运行"), showHint: { model.showToast($0) }) {
+                        model.togglePathMovement()
+                    } label: {
                         Label(model.pathMovementPaused ? L10n.text("继续移动") : L10n.text("暂停移动"),
                               systemImage: model.pathMovementPaused ? "play.fill" : "pause.fill")
                             .font(.headline).foregroundStyle(AppTheme.onAccent)
@@ -257,13 +258,12 @@ struct ControlPanel: View {
                     }
                     .locationActionStyle()
                     .accessibilityIdentifier("console.path.pause")
-                    .buttonHint(L10n.text("仅暂停路径前进，定位连接保持运行")) { model.showToast($0) }
                     stopButton
                 }
             } else { stopButton }
 
         case .idle, .failed:
-            Button {
+            HintButton(hint: L10n.text("启动定位，路径在系统采信后开始前进"), showHint: { model.showToast($0) }) {
                 if case .failed = model.locationState {
                     model.retryAccessory()
                 } else {
@@ -279,7 +279,6 @@ struct ControlPanel: View {
             .locationActionStyle(enabled: canStartLocation)
             .disabled(!canStartLocation)
             .accessibilityIdentifier("console.start")
-            .buttonHint(L10n.text("启动定位，路径在系统采信后开始前进")) { model.showToast($0) }
         }
     }
 
@@ -288,7 +287,9 @@ struct ControlPanel: View {
     }
 
     private var stopButton: some View {
-        Button { model.stopLocation() } label: {
+        HintButton(hint: L10n.text("停止定位并结束配件会话"), showHint: { model.showToast($0) }) {
+            model.stopLocation()
+        } label: {
             Label(L10n.text("停止定位"), systemImage: "stop.fill")
                 .font(.headline).foregroundStyle(AppTheme.onAccent)
                 .lineLimit(1).minimumScaleFactor(0.65)
@@ -296,7 +297,6 @@ struct ControlPanel: View {
         }
         .locationActionStyle(destructive: true)
         .accessibilityIdentifier("console.stop")
-        .buttonHint(L10n.text("停止定位并结束配件会话")) { model.showToast($0) }
     }
 
     // MARK: - Expanded details
@@ -309,26 +309,25 @@ struct ControlPanel: View {
                 pathDetails
             }
             HStack(spacing: 8) {
-                Button(action: onConfig) {
+                HintButton(hint: L10n.text("编辑完整定位参数"), showHint: { model.showToast($0) }, action: onConfig) {
                     Label(L10n.text("定位参数"), systemImage: "slider.horizontal.3")
                 }
                 .buttonStyle(QuietActionStyle(horizontalPadding: 8))
                 .accessibilityIdentifier("console.config")
-                .buttonHint(L10n.text("编辑完整定位参数")) { model.showToast($0) }
 
                 if model.draft.mode == .path {
-                    Button(action: onImportGPX) { Label(L10n.text("导入 GPX"), systemImage: "square.and.arrow.down") }
-                        .buttonStyle(QuietActionStyle(horizontalPadding: 8))
-                        .accessibilityIdentifier("console.gpx")
-                        .disabled(model.routeEditingLocked)
-                        .buttonHint(L10n.text("导入 GPX 路径文件")) { model.showToast($0) }
-                    Button(action: onRoute) {
+                    HintButton(hint: L10n.text("导入 GPX 路径文件"), showHint: { model.showToast($0) }, action: onImportGPX) {
+                        Label(L10n.text("导入 GPX"), systemImage: "square.and.arrow.down")
+                    }
+                    .buttonStyle(QuietActionStyle(horizontalPadding: 8))
+                    .accessibilityIdentifier("console.gpx")
+                    .disabled(model.routeEditingLocked)
+                    HintButton(hint: L10n.text("查看和编辑路径点"), showHint: { model.showToast($0) }, action: onRoute) {
                         Label(L10n.text("编辑路径"), systemImage: "point.topleft.down.curvedto.point.bottomright.up")
                     }
                     .buttonStyle(QuietActionStyle(horizontalPadding: 8))
                     .accessibilityIdentifier("console.route")
                     .disabled(model.routeEditingLocked)
-                    .buttonHint(L10n.text("查看和编辑路径点")) { model.showToast($0) }
                 }
             }
             .labelStyle(ConsoleActionLabelStyle())
