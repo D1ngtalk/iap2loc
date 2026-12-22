@@ -742,7 +742,6 @@ final class AppModel: ObservableObject {
         accessory.stopLocation()
         if locationRefresh.state.phase.isActive { locationRefresh.cancel() }
         updateLocationStatus()
-        await liveActivity.flush()
         refreshLater()
     }
 
