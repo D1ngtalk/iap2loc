@@ -33,4 +33,10 @@ internal static class TrackMotion
     /// <summary>True when the new target is too far away to be sent as a normal fix.</summary>
     public static bool NeedsColdStart(double distanceMeters) =>
         double.IsFinite(distanceMeters) && distanceMeters >= ColdStartMeters;
+
+    /// <summary>Remaining milliseconds in a cold-start pause, or 0 once the pause has elapsed.</summary>
+    public static int ColdStartRemainingMs(long coolingUntilTicks, long nowTicks) =>
+        coolingUntilTicks > nowTicks
+            ? (int)Math.Min(int.MaxValue, coolingUntilTicks - nowTicks)
+            : 0;
 }

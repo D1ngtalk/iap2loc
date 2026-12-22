@@ -54,10 +54,22 @@ internal sealed class LocationTarget
     private double _pathAnchorSeconds;
 
     /// <summary>
-    /// While true the walk stands still. It starts paused: until the phone subscribes nothing is
-    /// listening, so a route applied from a script must not silently drift away from its start.
+    /// Number of active phone subscriptions following this target. Starts at 0 (paused): until a
+    /// phone subscribes nothing is listening, so a route applied from a script must not silently
+    /// drift away from its start, and one device unsubscribing must not freeze another.
     /// </summary>
-    private bool _pathPaused = true;
+    private int _activeSubscribers;
+
+    public bool PathPaused
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _activeSubscribers == 0;
+            }
+        }
+    }
 
     // Rolled once per target change, then reused by every fix. A point that keeps re-rolling
     // every second looks like a broken GPS, not like a real one.
@@ -238,7 +250,7 @@ internal sealed class LocationTarget
     private RouteSample CurrentSample()
     {
         var route = _route!;
-        var elapsed = _pathPaused
+        var elapsed = _activeSubscribers == 0
             ? 0
             : Math.Max(0, Environment.TickCount64 - _pathAnchorTicks) / 1000.0;
 
@@ -260,6 +272,12 @@ internal sealed class LocationTarget
     /// <summary>Keeps the current position when speed or looping changes mid-path.</summary>
     private void RebasePath()
     {
+        if (_activeSubscribers == 0)
+        {
+            _pathAnchorTicks = Environment.TickCount64;
+            return;
+        }
+
         var elapsed = Math.Max(0, Environment.TickCount64 - _pathAnchorTicks) / 1000.0;
 
         if (_route is { HasTimeline: true })
@@ -275,36 +293,38 @@ internal sealed class LocationTarget
     }
 
     /// <summary>
-    /// Freezes the walk where it stands. iOS drops the location subscription whenever the network
-    /// changes, and nothing tells the tool for how long; a wall-clock path would resume hundreds of
-    /// metres further on and reach the phone as a teleport.
+    /// Releases one active subscription and freezes the walk once nobody is subscribed. iOS drops
+    /// the location subscription whenever the network changes, and nothing tells the tool for how
+    /// long; a wall-clock path would resume hundreds of metres further on and reach the phone as a
+    /// teleport.
     /// </summary>
     public void PausePath()
     {
         lock (_gate)
         {
-            if (_pathPaused)
+            if (_activeSubscribers == 0)
             {
                 return;
             }
 
-            RebasePath();
-            _pathPaused = true;
+            if (_activeSubscribers == 1)
+            {
+                RebasePath();
+            }
+
+            _activeSubscribers--;
         }
     }
 
-    /// <summary>Resumes from the frozen position, so the phone never sees a jump.</summary>
+    /// <summary>Records an active subscription and resumes from the frozen position when waking from idle.</summary>
     public void ResumePath()
     {
         lock (_gate)
         {
-            if (!_pathPaused)
+            if (_activeSubscribers++ == 0)
             {
-                return;
+                _pathAnchorTicks = Environment.TickCount64;
             }
-
-            _pathPaused = false;
-            _pathAnchorTicks = Environment.TickCount64;
         }
     }
 

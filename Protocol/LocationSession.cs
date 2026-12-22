@@ -142,24 +142,65 @@ internal sealed class LocationSession : IDisposable
                     break;
 
                 case 0xFFFA:
-                    _subscription = ParseSubscription(parameters);
-                    _lastSent.Clear();
-                    _subscribed = true;
-                    _target.ResumePath();
-                    Log.Ok($"rx 0xFFFA StartLocationInformation, {Describe(_subscription)}");
+                {
+                    var subscription = ParseSubscription(parameters);
+                    lock (_timerGate)
+                    {
+                        if (_disposed)
+                        {
+                            break;
+                        }
+
+                        _subscription = subscription;
+                        if (!_subscribed)
+                        {
+                            _subscribed = true;
+                            _target.ResumePath();
+                        }
+                    }
+
+                    lock (_pushGate)
+                    {
+                        _lastSent.Clear();
+                        Volatile.Write(ref _coolingUntil, 0);
+                    }
+
+                    Log.Ok($"rx 0xFFFA StartLocationInformation, {Describe(subscription)}");
                     Log.Info($"0xFFFA raw parameters: {DescribeRaw(parameters)}");
                     StartTimer();
                     RestartTimer();
                     break;
+                }
 
                 case 0xFFFC:
-                    _subscribed = false;
-                    _subscription = null;
+                {
+                    var paused = false;
+                    lock (_timerGate)
+                    {
+                        _subscription = null;
+                        if (_subscribed)
+                        {
+                            _subscribed = false;
+                            _target.PausePath();
+                            paused = _target.PathPaused;
+                        }
+                    }
+
+                    lock (_pushGate)
+                    {
+                        _hasLastFix = false;
+                        Volatile.Write(ref _coolingUntil, 0);
+                    }
+
                     Log.Info("rx 0xFFFC StopLocationInformation");
                     StopTimer();
-                    _target.PausePath();
-                    Log.Info("路径已冻结：手机停止订阅，恢复订阅后从当前点继续");
+                    if (paused)
+                    {
+                        Log.Info("路径已冻结：手机停止订阅，恢复订阅后从当前点继续");
+                    }
+
                     break;
+                }
 
                 case 0xEA00:
                 case 0xEA01:
@@ -181,7 +222,7 @@ internal sealed class LocationSession : IDisposable
     {
         lock (_timerGate)
         {
-            if (_timer is not null)
+            if (_disposed || _timer is not null)
             {
                 return;
             }
@@ -223,14 +264,15 @@ internal sealed class LocationSession : IDisposable
                 // After a teleport the stream stays silent for a moment: iOS fuses the far-away fix
                 // into its previous track and reports a kilometre-wide accuracy until locationd is
                 // restarted, so the new target is announced as a fresh fix instead.
-                if (_coolingUntil > 0)
+                var coolingUntil = Volatile.Read(ref _coolingUntil);
+                if (coolingUntil > 0)
                 {
-                    if (Environment.TickCount64 < _coolingUntil)
+                    if (Environment.TickCount64 < coolingUntil)
                     {
                         return;
                     }
 
-                    _coolingUntil = 0;
+                    Volatile.Write(ref _coolingUntil, 0);
                 }
 
                 var fix = _target.Next();
@@ -244,7 +286,7 @@ internal sealed class LocationSession : IDisposable
                     if (TrackMotion.NeedsColdStart(displacement))
                     {
                         _hasLastFix = false;
-                        _coolingUntil = Environment.TickCount64 + TrackMotion.ColdStartPauseMs;
+                        Volatile.Write(ref _coolingUntil, Environment.TickCount64 + TrackMotion.ColdStartPauseMs);
                         Log.Warn($"位置跳变 {displacement / 1000:F1} km：冷启动定位流，暂停 " +
                                  $"{TrackMotion.ColdStartPauseMs / 1000.0:F1} s 后以新位置重新开始。" +
                                  "若手机仍显示 km 级精度，切换一次“定位服务”开关即可重建会话");
@@ -392,13 +434,19 @@ internal sealed class LocationSession : IDisposable
     /// <summary>One-shot timer: wake up exactly when the next sentence is due, then rearm.</summary>
     private int NextDelay()
     {
+        var now = Environment.TickCount64;
+        var coolingRemaining = TrackMotion.ColdStartRemainingMs(Volatile.Read(ref _coolingUntil), now);
+        if (coolingRemaining > 0)
+        {
+            return Math.Max(10, coolingRemaining);
+        }
+
         var subscription = _subscription;
         if (subscription is null)
         {
             return _intervalMs;
         }
 
-        var now = Environment.TickCount64;
         var soonest = int.MaxValue;
         foreach (var id in TrackedSentences(subscription))
         {
@@ -532,8 +580,25 @@ internal sealed class LocationSession : IDisposable
 
     public void Dispose()
     {
-        _disposed = true;
-        StopTimer();
+        lock (_timerGate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            _subscription = null;
+            if (_subscribed)
+            {
+                _subscribed = false;
+                _target.PausePath();
+            }
+
+            _timer?.Dispose();
+            _timer = null;
+        }
+
         _link.CsmReceived -= OnCsm;
     }
 }
