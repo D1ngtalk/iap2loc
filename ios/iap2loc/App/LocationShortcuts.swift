@@ -33,6 +33,14 @@ enum LocationShortcutRuntime {
         }
     }
 
+    /// ActivityKit rejects `Activity.request` unless the app has entered the foreground.
+    /// Wait briefly for SwiftUI/UIApplication to become active when an intent opens the app.
+    static var waitForForegroundForLiveActivity: (AppModel) async -> Bool = { model in
+        await AppModel.waitForRefreshWindow(attempts: 60) {
+            model.isSceneActive || UIApplication.shared.applicationState == .active
+        }
+    }
+
     static var waitForRunningSession: (AppModel) async -> Bool = { model in
         if model.hasRunningSession { return true }
         guard model.locationState == .preparing else { return false }
@@ -88,8 +96,10 @@ enum LocationShortcutRuntime {
             model.manager.target.rerollPointOffset()
             model.target = model.manager.target.snapshot()
             model.updateLocationStatus()
+            model.ensureLiveActivity()
         } else {
             model.startLocation()
+            model.ensureLiveActivity()
         }
         if case let .failed(reason) = model.locationState {
             throw LocationShortcutError.startFailed(reason)
@@ -324,7 +334,7 @@ struct StartCoordinateLocationIntent: AppIntent {
         "按指定纬度和经度启动单点模拟定位，支持选择 WGS-84 或 GCJ-02 坐标系以及可选海拔。",
         categoryName: "定位控制"
     )
-    static var openAppWhenRun: Bool = false
+    static var openAppWhenRun: Bool = true
 
     @Parameter(title: "纬度", description: "目标纬度，范围 -90 到 90")
     var latitude: Double
@@ -382,6 +392,7 @@ struct StartCoordinateLocationIntent: AppIntent {
             name: nil
         )
         model.recenterOnTarget()
+        _ = await LocationShortcutRuntime.waitForForegroundForLiveActivity(model)
         try LocationShortcutRuntime.startPointSimulation(in: model)
 
         let formatted = String(format: "%.6f, %.6f", resolvedPoint.latitude, resolvedPoint.longitude)
@@ -400,7 +411,7 @@ struct StartFavoritePointLocationIntent: AppIntent {
         "从已保存的收藏点中选择一个位置并启动单点模拟定位。",
         categoryName: "定位控制"
     )
-    static var openAppWhenRun: Bool = false
+    static var openAppWhenRun: Bool = true
 
     @Parameter(title: "收藏点", description: "选择已保存的收藏坐标点")
     var favoritePoint: FavoritePointEntity
@@ -436,6 +447,7 @@ struct StartFavoritePointLocationIntent: AppIntent {
         }
 
         model.useFavorite(saved)
+        _ = await LocationShortcutRuntime.waitForForegroundForLiveActivity(model)
         try LocationShortcutRuntime.startPointSimulation(in: model)
 
         let formatted = String(format: "%.5f, %.5f", saved.latitude, saved.longitude)
@@ -451,7 +463,7 @@ struct StartFavoriteRouteLocationIntent: AppIntent {
         "从已保存的收藏路径中选择一条轨迹并启动路径模拟定位，可选覆盖移动速度。",
         categoryName: "定位控制"
     )
-    static var openAppWhenRun: Bool = false
+    static var openAppWhenRun: Bool = true
 
     @Parameter(title: "收藏路径", description: "选择已保存的收藏路径")
     var favoriteRoute: FavoriteRouteEntity
@@ -501,7 +513,9 @@ struct StartFavoriteRouteLocationIntent: AppIntent {
             if model.target.pathTimed { model.useConstantRouteSpeed() }
             model.setQuickParameter(\.pathSpeedKmh, value: speedKmh)
         }
+        _ = await LocationShortcutRuntime.waitForForegroundForLiveActivity(model)
         model.startLocation()
+        model.ensureLiveActivity()
 
         if case let .failed(reason) = model.locationState {
             throw LocationShortcutError.startFailed(reason)

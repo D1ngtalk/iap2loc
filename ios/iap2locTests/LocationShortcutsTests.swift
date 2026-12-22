@@ -343,10 +343,45 @@ final class LocationShortcutsTests: XCTestCase {
         }
     }
 
-    // MARK: - AppShortcutsProvider Registration
+    // MARK: - AppShortcutsProvider Registration & Foreground Configuration
 
-    func testAllFiveShortcutsAreRegistered() {
+    func testAllFiveShortcutsAreRegisteredAndConfigureForegroundCorrectly() {
         XCTAssertEqual(Iap2LocShortcutsProvider.appShortcuts.count, 5)
+        XCTAssertTrue(StartCoordinateLocationIntent.openAppWhenRun)
+        XCTAssertTrue(StartFavoritePointLocationIntent.openAppWhenRun)
+        XCTAssertTrue(StartFavoriteRouteLocationIntent.openAppWhenRun)
+        XCTAssertFalse(StopLocationIntent.openAppWhenRun)
+        XCTAssertTrue(RefreshLocationCacheIntent.openAppWhenRun)
+    }
+
+    @MainActor
+    func testStartIntentsWaitForForegroundBeforeStartingLiveActivity() async throws {
+        let harness = try ShortcutTestHarness()
+        defer { harness.tearDown() }
+
+        var foregroundWaits = 0
+        LocationShortcutRuntime.waitForForegroundForLiveActivity = { _ in
+            foregroundWaits += 1
+            return true
+        }
+
+        _ = try await StartCoordinateLocationIntent(latitude: 31.2304, longitude: 121.4737).perform()
+        XCTAssertEqual(foregroundWaits, 1)
+
+        let point = harness.model.config.addFavorite(name: "测试点", latitude: 31.24, longitude: 121.48, altitude: nil, accuracy: nil)
+        _ = try await StartFavoritePointLocationIntent(favoritePoint: FavoritePointEntity(favorite: point)).perform()
+        XCTAssertEqual(foregroundWaits, 2)
+
+        let route = harness.model.config.addFavorite(
+            name: "测试路径",
+            latitude: 31.24,
+            longitude: 121.48,
+            altitude: nil,
+            accuracy: nil,
+            route: [RouteVertex(GeoPoint(31.24, 121.48)), RouteVertex(GeoPoint(31.25, 121.49))]
+        )
+        _ = try await StartFavoriteRouteLocationIntent(favoriteRoute: FavoriteRouteEntity(favorite: route)).perform()
+        XCTAssertEqual(foregroundWaits, 3)
     }
 }
 
@@ -362,6 +397,7 @@ private final class ShortcutTestHarness {
 
     private let savedModelProvider: () -> AppModel
     private let savedWaitForRefreshWindow: (AppModel) async -> Bool
+    private let savedWaitForForegroundForLiveActivity: (AppModel) async -> Bool
     private let savedWaitForRunningSession: (AppModel) async -> Bool
     private let savedTriggerLocationRefresh: (AppModel) async -> LocationRefreshOutcome
 
@@ -392,11 +428,13 @@ private final class ShortcutTestHarness {
 
         savedModelProvider = LocationShortcutRuntime.modelProvider
         savedWaitForRefreshWindow = LocationShortcutRuntime.waitForRefreshWindow
+        savedWaitForForegroundForLiveActivity = LocationShortcutRuntime.waitForForegroundForLiveActivity
         savedWaitForRunningSession = LocationShortcutRuntime.waitForRunningSession
         savedTriggerLocationRefresh = LocationShortcutRuntime.triggerLocationRefresh
 
         unavailableBox = { [weak self] in self?.unavailableMessage }
         LocationShortcutRuntime.modelProvider = { [unowned self] in self.model }
+        LocationShortcutRuntime.waitForForegroundForLiveActivity = { _ in true }
     }
 
     func makeRunningSession() {
@@ -421,6 +459,7 @@ private final class ShortcutTestHarness {
     func tearDown() {
         LocationShortcutRuntime.modelProvider = savedModelProvider
         LocationShortcutRuntime.waitForRefreshWindow = savedWaitForRefreshWindow
+        LocationShortcutRuntime.waitForForegroundForLiveActivity = savedWaitForForegroundForLiveActivity
         LocationShortcutRuntime.waitForRunningSession = savedWaitForRunningSession
         LocationShortcutRuntime.triggerLocationRefresh = savedTriggerLocationRefresh
         defaults.removePersistentDomain(forName: defaultsSuite)

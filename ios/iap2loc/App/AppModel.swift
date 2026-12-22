@@ -677,9 +677,13 @@ final class AppModel: ObservableObject {
                                  enabled: settings.liveActivities, foreground: sceneActive)
     }
 
-    func ensureActivityForRefresh() {
+    func ensureLiveActivity() {
         liveActivity.begin(activitySnapshot, desired: accessory.isLocationDesired,
                            enabled: settings.liveActivities, foreground: sceneActive)
+    }
+
+    func ensureActivityForRefresh() {
+        ensureLiveActivity()
     }
 
     func refreshLocalizedPresentation() {
@@ -693,6 +697,7 @@ final class AppModel: ObservableObject {
         reporter.setForegroundMonitoring(active)
         if active { identity.refresh() }
         updateLocationStatus()
+        if active { ensureLiveActivity() }
     }
 
     // MARK: - Location lifecycle
@@ -737,6 +742,7 @@ final class AppModel: ObservableObject {
         accessory.stopLocation()
         if locationRefresh.state.phase.isActive { locationRefresh.cancel() }
         updateLocationStatus()
+        await liveActivity.flush()
         refreshLater()
     }
 
@@ -750,6 +756,7 @@ final class AppModel: ObservableObject {
             }
         }
         updateLocationStatus()
+        await liveActivity.flush()
         refreshLater()
     }
 

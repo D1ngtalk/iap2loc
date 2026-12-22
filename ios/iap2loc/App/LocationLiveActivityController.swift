@@ -22,6 +22,9 @@ final class LocationLiveActivityController {
         snapshot.languageCode = AppLanguageStore.shared.code
         if #available(iOS 16.2, *) { driver.synchronize(snapshot, desired: desired, enabled: enabled, foreground: foreground) }
     }
+    func flush() async {
+        if #available(iOS 16.2, *) { await driver.flush() }
+    }
 }
 
 @available(iOS 16.2, *)
@@ -45,8 +48,9 @@ private final class LiveActivityDriver {
     }
 
     func begin(_ snapshot: LocationStatusSnapshot, desired: Bool, enabled: Bool, foreground: Bool) {
-        guard desired, enabled, foreground, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        if activity?.activityState == .ended {
+        let inForeground = foreground || UIApplication.shared.applicationState == .active
+        guard desired, enabled, inForeground, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        if activity?.activityState == .ended || activity?.activityState == .dismissed {
             activity = nil
             last = nil
         }
@@ -104,5 +108,9 @@ private final class LiveActivityDriver {
             }
             self.task = nil
         }
+    }
+
+    func flush() async {
+        await task?.value
     }
 }
