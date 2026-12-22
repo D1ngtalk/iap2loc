@@ -29,6 +29,12 @@ internal sealed class RunSession : IDisposable
     private string? _error;
     private bool _running;
 
+    private Timer? _retryTimer;
+    private int _reconnectDelayMs = ReconnectPolicy.InitialDelayMs;
+    private long _startedTicks;
+    private bool _stopped;
+    private bool _disposed;
+
     public RunSession(string id, RunRequest request, LocationTarget target)
     {
         Id = id;
@@ -81,6 +87,8 @@ internal sealed class RunSession : IDisposable
                 return;
             }
 
+            _stopped = false;
+            _disposed = false;
             _error = null;
             try
             {
@@ -134,12 +142,17 @@ internal sealed class RunSession : IDisposable
                     {
                         _error = reason;
                         _running = false;
+                        _reconnectDelayMs = ReconnectPolicy.AfterFailure(
+                            _reconnectDelayMs,
+                            Environment.TickCount64 - _startedTicks);
                     }
 
                     Log.Error($"[{Label}] 链路中断：{reason}");
+                    ScheduleReconnect();
                 };
 
                 _link.Start();
+                _startedTicks = Environment.TickCount64;
                 _running = true;
                 Log.Ok($"[{Label}] 已启动：{_transport.Describe}，配件身份 {identity.Serial}");
             }
@@ -147,9 +160,50 @@ internal sealed class RunSession : IDisposable
             {
                 _error = ex.Message;
                 Log.Error($"[{Label}] 启动失败：{ex.Message}");
-                Dispose();
+                Teardown();
+                ScheduleReconnect();
             }
         }
+    }
+
+    /// <summary>
+    /// The phone drops the RFCOMM link when it reboots, leaves range or turns Bluetooth off. Without a
+    /// supervisor the session stayed dead until the operator added it again by hand, which looked like
+    /// "iAP2 stopped working after a reboot". Retries back off from 3 s to 30 s and stop on purpose.
+    /// </summary>
+    private void ScheduleReconnect()
+    {
+        int delay;
+        lock (_gate)
+        {
+            if (_stopped || _disposed)
+            {
+                return;
+            }
+
+            delay = _reconnectDelayMs;
+            _reconnectDelayMs = ReconnectPolicy.Next(_reconnectDelayMs);
+            _retryTimer?.Dispose();
+            _retryTimer = new Timer(_ => Retry(), null, delay, Timeout.Infinite);
+        }
+
+        Log.Info($"[{Label}] {delay / 1000} 秒后尝试重连");
+    }
+
+    private void Retry()
+    {
+        lock (_gate)
+        {
+            if (_stopped || _disposed)
+            {
+                return;
+            }
+
+            Teardown();
+        }
+
+        Log.Info($"[{Label}] 正在重连…");
+        Start();
     }
 
     public void SetInterval(int intervalMs)
@@ -164,6 +218,10 @@ internal sealed class RunSession : IDisposable
     {
         lock (_gate)
         {
+            _stopped = true;
+            _retryTimer?.Dispose();
+            _retryTimer = null;
+
             if (!_running && _link is null)
             {
                 return;
@@ -180,14 +238,23 @@ internal sealed class RunSession : IDisposable
     {
         lock (_gate)
         {
+            _disposed = true;
             _running = false;
-            _location?.Dispose();
-            _location = null;
-            _link?.Dispose();
-            _link = null;
-            _transport = null;
-            _signer?.Dispose();
-            _signer = null;
+            _retryTimer?.Dispose();
+            _retryTimer = null;
+            Teardown();
         }
+    }
+
+    /// <summary>Releases the transport and the session resources without forbidding a later start.</summary>
+    private void Teardown()
+    {
+        _location?.Dispose();
+        _location = null;
+        _link?.Dispose();
+        _link = null;
+        _transport = null;
+        _signer?.Dispose();
+        _signer = null;
     }
 }
