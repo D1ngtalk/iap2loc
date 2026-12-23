@@ -53,6 +53,24 @@ internal sealed class LocationTarget
     private double _pathAnchorMeters;
     private double _pathAnchorSeconds;
 
+    /// <summary>
+    /// Number of active phone subscriptions following this target. Starts at 0 (paused): until a
+    /// phone subscribes nothing is listening, so a route applied from a script must not silently
+    /// drift away from its start, and one device unsubscribing must not freeze another.
+    /// </summary>
+    private int _activeSubscribers;
+
+    public bool PathPaused
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _activeSubscribers == 0;
+            }
+        }
+    }
+
     // Rolled once per target change, then reused by every fix. A point that keeps re-rolling
     // every second looks like a broken GPS, not like a real one.
     private double _resolvedLatitude;
@@ -232,7 +250,9 @@ internal sealed class LocationTarget
     private RouteSample CurrentSample()
     {
         var route = _route!;
-        var elapsed = Math.Max(0, Environment.TickCount64 - _pathAnchorTicks) / 1000.0;
+        var elapsed = _activeSubscribers == 0
+            ? 0
+            : Math.Max(0, Environment.TickCount64 - _pathAnchorTicks) / 1000.0;
 
         if (route.HasTimeline)
         {
@@ -252,6 +272,12 @@ internal sealed class LocationTarget
     /// <summary>Keeps the current position when speed or looping changes mid-path.</summary>
     private void RebasePath()
     {
+        if (_activeSubscribers == 0)
+        {
+            _pathAnchorTicks = Environment.TickCount64;
+            return;
+        }
+
         var elapsed = Math.Max(0, Environment.TickCount64 - _pathAnchorTicks) / 1000.0;
 
         if (_route is { HasTimeline: true })
@@ -264,6 +290,42 @@ internal sealed class LocationTarget
         }
 
         _pathAnchorTicks = Environment.TickCount64;
+    }
+
+    /// <summary>
+    /// Releases one active subscription and freezes the walk once nobody is subscribed. iOS drops
+    /// the location subscription whenever the network changes, and nothing tells the tool for how
+    /// long; a wall-clock path would resume hundreds of metres further on and reach the phone as a
+    /// teleport.
+    /// </summary>
+    public void PausePath()
+    {
+        lock (_gate)
+        {
+            if (_activeSubscribers == 0)
+            {
+                return;
+            }
+
+            if (_activeSubscribers == 1)
+            {
+                RebasePath();
+            }
+
+            _activeSubscribers--;
+        }
+    }
+
+    /// <summary>Records an active subscription and resumes from the frozen position when waking from idle.</summary>
+    public void ResumePath()
+    {
+        lock (_gate)
+        {
+            if (_activeSubscribers++ == 0)
+            {
+                _pathAnchorTicks = Environment.TickCount64;
+            }
+        }
     }
 
     /// <summary>One roll per target change: a fixed offset, accuracy and altitude for the whole stop.</summary>

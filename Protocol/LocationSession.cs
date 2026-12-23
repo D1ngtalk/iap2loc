@@ -24,15 +24,14 @@ internal sealed class LocationSession : IDisposable
     private double _lastFixLatitude;
     private double _lastFixLongitude;
     private bool _hasLastFix;
+    private long _lastFixTicks;
+    private long _coolingUntil;
     private int _intervalMs;
     private int _pushed;
     private bool _disposed;
 
     /// <summary>A displacement beyond this is a new target, not jitter or a path step.</summary>
     private const double JumpThresholdMeters = 100;
-
-    /// <summary>Reported on the jump frame: about 900 km/h, an airliner rather than a teleport.</summary>
-    private const double JumpSpeedMetersPerSecond = 250;
 
     /// <summary>What the phone asked for in 0xFFFA: sentence ids 1/2 and optional periods.</summary>
     private sealed record Subscription(HashSet<int> Sentences, Dictionary<int, int> RequestedMs);
@@ -143,21 +142,65 @@ internal sealed class LocationSession : IDisposable
                     break;
 
                 case 0xFFFA:
-                    _subscription = ParseSubscription(parameters);
-                    _lastSent.Clear();
-                    _subscribed = true;
-                    Log.Ok($"rx 0xFFFA StartLocationInformation, {Describe(_subscription)}");
+                {
+                    var subscription = ParseSubscription(parameters);
+                    lock (_timerGate)
+                    {
+                        if (_disposed)
+                        {
+                            break;
+                        }
+
+                        _subscription = subscription;
+                        if (!_subscribed)
+                        {
+                            _subscribed = true;
+                            _target.ResumePath();
+                        }
+                    }
+
+                    lock (_pushGate)
+                    {
+                        _lastSent.Clear();
+                        Volatile.Write(ref _coolingUntil, 0);
+                    }
+
+                    Log.Ok($"rx 0xFFFA StartLocationInformation, {Describe(subscription)}");
                     Log.Info($"0xFFFA raw parameters: {DescribeRaw(parameters)}");
                     StartTimer();
                     RestartTimer();
                     break;
+                }
 
                 case 0xFFFC:
-                    _subscribed = false;
-                    _subscription = null;
+                {
+                    var paused = false;
+                    lock (_timerGate)
+                    {
+                        _subscription = null;
+                        if (_subscribed)
+                        {
+                            _subscribed = false;
+                            _target.PausePath();
+                            paused = _target.PathPaused;
+                        }
+                    }
+
+                    lock (_pushGate)
+                    {
+                        _hasLastFix = false;
+                        Volatile.Write(ref _coolingUntil, 0);
+                    }
+
                     Log.Info("rx 0xFFFC StopLocationInformation");
                     StopTimer();
+                    if (paused)
+                    {
+                        Log.Info("路径已冻结：手机停止订阅，恢复订阅后从当前点继续");
+                    }
+
                     break;
+                }
 
                 case 0xEA00:
                 case 0xEA01:
@@ -179,7 +222,7 @@ internal sealed class LocationSession : IDisposable
     {
         lock (_timerGate)
         {
-            if (_timer is not null)
+            if (_disposed || _timer is not null)
             {
                 return;
             }
@@ -217,7 +260,40 @@ internal sealed class LocationSession : IDisposable
             lock (_pushGate)
             {
                 var now = DateTime.UtcNow;
+
+                // After a teleport the stream stays silent for a moment: iOS fuses the far-away fix
+                // into its previous track and reports a kilometre-wide accuracy until locationd is
+                // restarted, so the new target is announced as a fresh fix instead.
+                var coolingUntil = Volatile.Read(ref _coolingUntil);
+                if (coolingUntil > 0)
+                {
+                    if (Environment.TickCount64 < coolingUntil)
+                    {
+                        return;
+                    }
+
+                    Volatile.Write(ref _coolingUntil, 0);
+                }
+
                 var fix = _target.Next();
+
+                if (_hasLastFix)
+                {
+                    var displacement = Geo.Distance(
+                        new GeoPoint(_lastFixLatitude, _lastFixLongitude),
+                        new GeoPoint(fix.Latitude, fix.Longitude));
+
+                    if (TrackMotion.NeedsColdStart(displacement))
+                    {
+                        _hasLastFix = false;
+                        Volatile.Write(ref _coolingUntil, Environment.TickCount64 + TrackMotion.ColdStartPauseMs);
+                        Log.Warn($"位置跳变 {displacement / 1000:F1} km：冷启动定位流，暂停 " +
+                                 $"{TrackMotion.ColdStartPauseMs / 1000.0:F1} s 后以新位置重新开始。" +
+                                 "若手机仍显示 km 级精度，切换一次“定位服务”开关即可重建会话");
+                        return;
+                    }
+                }
+
                 var (speed, bearing) = MotionFor(fix);
                 var subscription = _subscription;
 
@@ -265,6 +341,7 @@ internal sealed class LocationSession : IDisposable
                 {
                     _lastFixLatitude = fix.Latitude;
                     _lastFixLongitude = fix.Longitude;
+                    _lastFixTicks = Environment.TickCount64;
                     _hasLastFix = true;
                 }
 
@@ -311,8 +388,11 @@ internal sealed class LocationSession : IDisposable
         }
 
         var bearing = Geo.Bearing(from, to);
-        Log.Info($"位置跳变 {distance / 1000:F1} km，该帧按 {JumpSpeedMetersPerSecond:F0} m/s、航向 {bearing:F0}° 上报");
-        return (JumpSpeedMetersPerSecond, bearing);
+        var gap = Math.Max(0.05, (Environment.TickCount64 - _lastFixTicks) / 1000.0);
+        var speed = TrackMotion.JumpSpeed(distance, gap);
+        Log.Info($"位置跳变 {distance / 1000:F1} km / 间隔 {gap:F1} s，" +
+                 $"该帧按 {speed:F1} m/s、航向 {bearing:F0}° 上报");
+        return (speed, bearing);
     }
 
     /// <summary>A sentence is due when its own period elapsed; the device period wins when it asked for one.</summary>
@@ -354,13 +434,19 @@ internal sealed class LocationSession : IDisposable
     /// <summary>One-shot timer: wake up exactly when the next sentence is due, then rearm.</summary>
     private int NextDelay()
     {
+        var now = Environment.TickCount64;
+        var coolingRemaining = TrackMotion.ColdStartRemainingMs(Volatile.Read(ref _coolingUntil), now);
+        if (coolingRemaining > 0)
+        {
+            return Math.Max(10, coolingRemaining);
+        }
+
         var subscription = _subscription;
         if (subscription is null)
         {
             return _intervalMs;
         }
 
-        var now = Environment.TickCount64;
         var soonest = int.MaxValue;
         foreach (var id in TrackedSentences(subscription))
         {
@@ -494,8 +580,25 @@ internal sealed class LocationSession : IDisposable
 
     public void Dispose()
     {
-        _disposed = true;
-        StopTimer();
+        lock (_timerGate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            _subscription = null;
+            if (_subscribed)
+            {
+                _subscribed = false;
+                _target.PausePath();
+            }
+
+            _timer?.Dispose();
+            _timer = null;
+        }
+
         _link.CsmReceived -= OnCsm;
     }
 }
