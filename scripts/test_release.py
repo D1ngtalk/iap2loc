@@ -149,9 +149,11 @@ class PublisherTest(unittest.TestCase):
             (directory / filename).write_bytes(data)
             (directory / "SHA256SUMS").write_bytes(f"{hashlib.sha256(data).hexdigest()}  {filename}\r\n".encode())
 
-    def publish(self, github, tag="v0.3.0", signed=True):
-        with contextlib.redirect_stdout(io.StringIO()):
-            publish_release(github, tag, "a" * 40, self.artifacts, signed)
+    def publish(self, github, tag="v0.3.0", signed=True, draft_only=False):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            publish_release(github, tag, "a" * 40, self.artifacts, signed, draft_only=draft_only)
+        return output.getvalue()
 
     def published_release(self, complete=True):
         return {"id": 1, "draft": False, "assets": [
@@ -261,6 +263,65 @@ class PublisherTest(unittest.TestCase):
                     self.publish(github)
                 self.assertTrue(github.release["draft"])
                 self.assertNotIn("publish", github.calls)
+
+    def test_draft_only_creates_draft_uploads_and_skips_publish(self):
+        github = FakeGitHub()
+        message = self.publish(github, draft_only=True)
+        self.assertEqual(["find", "create", "upload", "get"], github.calls)
+        self.assertTrue(github.release["draft"])
+        self.assertFalse(github.release["prerelease"])
+        self.assertEqual(RELEASE_FILES, {asset["name"] for asset in github.release["assets"]})
+        self.assertEqual("a" * 40, github.release["target_commitish"])
+        self.assertIn("草稿态", message)
+
+    def test_draft_only_reuses_existing_draft_without_overwriting_body(self):
+        existing = {"id": 7, "tag_name": "v0.3.0", "draft": True, "prerelease": False,
+                    "body": "Custom release notes", "assets": [],
+                    "html_url": "https://example.invalid/draft"}
+        github = FakeGitHub(existing)
+        message = self.publish(github, draft_only=True)
+        self.assertEqual(["find", "upload", "get"], github.calls)
+        self.assertTrue(github.release["draft"])
+        self.assertEqual("Custom release notes", github.release["body"])
+        self.assertEqual(RELEASE_FILES, {asset["name"] for asset in github.release["assets"]})
+        self.assertIn("https://example.invalid/draft", message)
+
+    def test_draft_only_followed_by_publish_reuses_same_draft(self):
+        github = FakeGitHub()
+        self.publish(github, draft_only=True)
+        self.assertTrue(github.release["draft"])
+        self.publish(github, draft_only=False)
+        self.assertEqual(["find", "create", "upload", "get", "find", "upload", "get", "publish"], github.calls)
+        self.assertEqual(1, github.calls.count("create"))
+        self.assertEqual(1, github.calls.count("publish"))
+        self.assertFalse(github.release["draft"])
+
+    def test_draft_only_handles_already_published_release_safely(self):
+        complete = FakeGitHub(self.published_release(complete=True))
+        self.publish(complete, draft_only=True)
+        self.assertEqual(["find"], complete.calls)
+        incomplete = FakeGitHub(self.published_release(complete=False))
+        with self.assertRaises(ValueError):
+            self.publish(incomplete, draft_only=True)
+        self.assertEqual(["find"], incomplete.calls)
+
+    def test_cli_parses_draft_only_flag(self):
+        commit = "a" * 40
+        fake_github = FakeGitHub()
+        for extra_args, expected_draft_only in (([], False), (["--draft-only"], True)):
+            with self.subTest(extra_args=extra_args):
+                argv = ["release.py", "publish", "v0.3.0", str(self.artifacts),
+                        "--expected-commit", commit, "--android-signed", "true", *extra_args]
+                with (patch.object(sys, "argv", argv),
+                      patch("release.verify_tag") as mock_verify,
+                      patch("release.github_from_environment", return_value=fake_github),
+                      patch("release.publish_release") as mock_publish):
+                    main()
+                mock_verify.assert_called_once_with("v0.3.0", commit)
+                mock_publish.assert_called_once_with(
+                    fake_github, "v0.3.0", commit, self.artifacts, True,
+                    draft_only=expected_draft_only,
+                )
 
 
 class GitHubClientTest(unittest.TestCase):

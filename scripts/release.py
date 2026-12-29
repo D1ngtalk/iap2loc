@@ -183,7 +183,7 @@ def uploaded_assets(release):
             if asset.get("state") == "uploaded" and asset.get("size", 0) > 0}
 
 
-def publish_release(github, tag, commit, artifacts, android_signed):
+def publish_release(github, tag, commit, artifacts, android_signed, draft_only: bool = False):
     metadata = tag_metadata(tag)
     if not android_signed:
         raise ValueError("Android APK 未使用正式签名，禁止发布")
@@ -204,6 +204,11 @@ def publish_release(github, tag, commit, artifacts, android_signed):
             raise ValueError("上传期间 Release 已被其他操作公开，停止发布")
         if any(path.name not in actual or actual[path.name]["size"] != path.stat().st_size for path in files):
             raise ValueError("Release 附件缺失或大小不符，保留草稿供重跑")
+        if draft_only:
+            url = uploaded.get("html_url")
+            suffix = f"：{url}" if url else ""
+            print(f"草稿已更新并校验通过，保持为草稿态，等待人工确认或手动勾选 publish 后发布 {tag}{suffix}")
+            return
         published = github.publish(release["id"], metadata["prerelease"])
         print(f"已发布 {tag}：{published['html_url']}")
 
@@ -232,6 +237,8 @@ def main():
     publish.add_argument("artifacts", type=Path)
     publish.add_argument("--expected-commit", required=True)
     publish.add_argument("--android-signed", choices=("true", "false"), required=True)
+    publish.add_argument("--draft-only", action="store_true",
+                         help="校验并上传附件到 Release 草稿后停止，不自动公开发布")
     args = parser.parse_args()
     if args.command == "validate":
         print(json.dumps(tag_metadata(args.tag)))
@@ -248,7 +255,8 @@ def main():
     else:
         verify_tag(args.tag, args.expected_commit)
         publish_release(github_from_environment(), args.tag, args.expected_commit,
-                        args.artifacts, args.android_signed == "true")
+                        args.artifacts, args.android_signed == "true",
+                        draft_only=args.draft_only)
 
 
 if __name__ == "__main__":

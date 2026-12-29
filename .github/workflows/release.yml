@@ -18,13 +18,18 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '已有版本标签，重新构建全部平台并恢复未完成的草稿发布'
+        description: '已有版本标签，重新构建全部平台并更新 Release 草稿（仅勾选 publish 时公开发布）'
         required: true
         type: string
       debug:
         description: 'Run complete iOS unit and UI tests; default is smoke only'
         type: boolean
         default: false
+      publish:
+        description: '构建并上传附件后自动公开发布 Release（默认仅保留为草稿供检查）'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -130,7 +135,7 @@ jobs:
       debug: ${{ inputs.debug || false }}
 
   publish:
-    name: Publish verified installers together
+    name: Upload verified installers (draft by default)
     needs: [metadata, windows, macos, android, ios]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -154,10 +159,18 @@ jobs:
           pattern: iap2loc-*
           path: artifacts
           merge-multiple: false
-      - name: Verify checksums, upload to a draft and publish
+      - name: Verify checksums and upload to release draft
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
           EXPECTED_COMMIT: ${{ needs.metadata.outputs.commit }}
           ANDROID_SIGNED: ${{ needs.android.outputs.release-signed }}
-        run: python3 scripts/release.py publish "$RELEASE_TAG" artifacts --expected-commit "$EXPECTED_COMMIT" --android-signed "$ANDROID_SIGNED"
+          PUBLISH_RELEASE: ${{ github.event_name == 'workflow_dispatch' && (inputs.publish || false) }}
+        run: |
+          if [ "$PUBLISH_RELEASE" = "true" ]; then
+            echo "Publishing $RELEASE_TAG publicly (workflow_dispatch publish=true)."
+            python3 scripts/release.py publish "$RELEASE_TAG" artifacts --expected-commit "$EXPECTED_COMMIT" --android-signed "$ANDROID_SIGNED"
+          else
+            echo "Keeping $RELEASE_TAG as a draft (use workflow_dispatch with publish=true to publish)."
+            python3 scripts/release.py publish "$RELEASE_TAG" artifacts --expected-commit "$EXPECTED_COMMIT" --android-signed "$ANDROID_SIGNED" --draft-only
+          fi
