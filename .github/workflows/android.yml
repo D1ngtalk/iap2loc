@@ -4,7 +4,14 @@ on:
   push:
     branches:
       - main
-      - 'dev/**'
+    paths:
+      - 'android/**'
+      - 'Protocol/**'
+      - 'Web/**'
+      - 'scripts/smoke-android.sh'
+      - 'scripts/release.py'
+      - 'scripts/test_release.py'
+      - '.github/workflows/android.yml'
   pull_request:
     paths:
       - 'android/**'

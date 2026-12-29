@@ -4,7 +4,12 @@ on:
   push:
     branches:
       - main
-      - 'dev/**'
+    paths:
+      - '**/*.cs'
+      - '*.csproj'
+      - 'Web/**'
+      - 'scripts/**'
+      - '.github/workflows/windows.yml'
   pull_request:
     paths:
       - '**/*.cs'

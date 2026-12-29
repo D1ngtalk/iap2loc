@@ -4,8 +4,14 @@ on:
   push:
     branches:
       - main
-      - 'dev/**'
-      - feature/macos-iobluetooth-rfcomm-dmg
+    paths:
+      - '**/*.cs'
+      - '*.csproj'
+      - 'Native/**'
+      - 'scripts/**'
+      - 'Web/**'
+      - 'README-macOS.md'
+      - '.github/workflows/macos.yml'
   pull_request:
     paths:
       - '**/*.cs'

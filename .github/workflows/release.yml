@@ -6,7 +6,6 @@ on:
       - 'v*'
     branches:
       - main
-      - 'dev/**'
     paths:
       - '.github/workflows/**'
       - 'scripts/release.py'

@@ -37,7 +37,7 @@ open ios/iap2loc.xcodeproj
 
 ### 从 GitHub Actions 获取 IPA
 
-每次推送到 `feat/**`、`dev/**`、`main`，或改动 `ios/**`、`Protocol/**` 的 PR，都会运行 [iOS 工作流](.github/workflows/ios.yml)：
+每次推送到 `main`，或改动 `ios/**`、`Protocol/**` 等相关路径的 PR，都会运行 [iOS 工作流](.github/workflows/ios.yml)：
 
 1. 用 C# 源码重新生成黄金向量，保证 Swift 移植与 `Protocol/*.cs` 逐字节一致；
 2. `xcodegen generate` + 模拟器编译；

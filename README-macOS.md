@@ -46,7 +46,7 @@
 
 ## GitHub Actions 全自动构建 / 验证 / 分发
 
-构建不依赖开发者的 Mac。[macOS 工作流](.github/workflows/macos.yml) 在分支更新、PR 或手动发布时执行；推送版本标签时由[统一发布工作流](.github/workflows/release.yml) 调用：
+构建不依赖开发者的 Mac。[macOS 工作流](.github/workflows/macos.yml) 在 `main` 分支更新、PR 或手动发布时执行；推送版本标签时由[统一发布工作流](.github/workflows/release.yml) 调用：
 
 `https://github.com/D1ngtalk/iap2loc/actions/workflows/macos.yml`
 
